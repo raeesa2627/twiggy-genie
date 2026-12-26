@@ -15,17 +15,40 @@ def get(k):
     row = db.execute("select v from kv where k=?", (k,)).fetchone()
     return json.loads(row[0]) if row else None
 def put(k, v): db.execute("insert or replace into kv values(?,?)", (k, json.dumps(v)))
-def key(token): return "user:" + hashlib.sha256(token.encode()).hexdigest()
+def sha(t): return "token:" + hashlib.sha256(t.encode()).hexdigest()
+def key(token): return get(sha(token)) or "none"
+def issue(uid):
+    token = secrets.token_urlsafe(32)
+    put(sha(token), uid)
+    return token
+def hashed(password, salt): return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
 
 def new_user(diet, allergens=(), city="Bengaluru", budget=500):
     if diet not in DIETS: raise Refused("unknown diet")
     pts = [r for r in R.values() if r["city"] == city]
     if not pts: raise Refused("unsupported city")
-    token = secrets.token_urlsafe(32)
-    put(key(token), {"diet": diet, "allergens": [a.lower() for a in allergens], "city": city,
+    uid = "user:" + secrets.token_hex(8)
+    put(uid, {"diet": diet, "allergens": [a.lower() for a in allergens], "city": city,
         "budget": budget, "lat": sum(r["lat"] for r in pts) / len(pts),
         "lng": sum(r["lng"] for r in pts) / len(pts), "cart": {}})
+    return issue(uid)
+
+def signup(email, password, address, diet, allergens=(), city="Bengaluru", budget=500):
+    email = email.strip().lower()
+    if "@" not in email or len(password) < 8 or not address.strip():
+        raise Refused("need a valid email, an address and a password of 8+ characters")
+    if get("account:" + email): raise Refused("account already exists, please log in")
+    token = new_user(diet, allergens, city, budget)
+    put(key(token), {**user(token), "address": address.strip()})
+    salt = secrets.token_hex(16)
+    put("account:" + email, {"salt": salt, "hash": hashed(password, salt), "uid": key(token)})
     return token
+
+def login(email, password):
+    a = get("account:" + email.strip().lower())
+    if not a or not secrets.compare_digest(a["hash"], hashed(password, a["salt"])):
+        raise Refused("wrong email or password")
+    return issue(a["uid"])
 
 def user(token):
     u = get(key(token or ""))
@@ -48,14 +71,15 @@ def public(u, d):
     return {"dish_id": d["id"], "name": d["name"], "price": d["price"], "spice_level": d["spice_level"],
             "restaurant_id": r["id"], "restaurant": r["name"], "eta_minutes": d["prep_minutes"] + travel(u, r)}
 
-def search(token, cuisine=None, max_price=None, min_rating=0, max_eta=None, min_spice=1, query=""):
+def search(token, cuisine=None, max_price=None, min_rating=0, max_eta=None, min_spice=1, query="", veg_only=False):
     u, out = user(token), []
     for d in D.values():
         r = R[d["restaurant_id"]]
         if r["city"] != u["city"] or not r["is_open"] or unsafe(u, d): continue
         if cuisine and cuisine.lower() != r["cuisine"].lower(): continue
         if d["price"] > (max_price or u["budget"]) or r["rating"] < min_rating: continue
-        if d["spice_level"] < min_spice or query.lower() not in d["name"].lower(): continue
+        if d["spice_level"] < min_spice or query.lower() not in (d["name"] + " " + r["name"]).lower(): continue
+        if veg_only and d["veg_type"] != "veg": continue
         p = public(u, d)
         if max_eta is None or p["eta_minutes"] <= max_eta: out.append((-d["rating"], d["price"], d["id"], p))
     return [x[-1] for x in sorted(out)[:15]]

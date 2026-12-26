@@ -21,9 +21,9 @@ def tok(ctx: Context) -> str:
 
 @mcp.tool()
 def search_restaurants(ctx: Context, cuisine: str | None = None, max_price: int | None = None, min_rating: float = 0,
-                       max_eta: int | None = None, min_spice: int = 1, query: str = "") -> list[Dish]:
-    """Find safe dishes from open restaurants. Filtered by the user's diet and allergens."""
-    return core.search(tok(ctx), cuisine, max_price, min_rating, max_eta, min_spice, query)
+                       max_eta: int | None = None, min_spice: int = 1, query: str = "", veg_only: bool = False) -> list[Dish]:
+    """Find safe dishes from open restaurants. query matches a dish or restaurant name. Filtered by the user's diet and allergens."""
+    return core.search(tok(ctx), cuisine, max_price, min_rating, max_eta, min_spice, query, veg_only)
 @mcp.tool()
 def get_menu(ctx: Context, restaurant_id: str) -> list[Dish]:
     """Safe dishes of one restaurant."""
