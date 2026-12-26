@@ -20,3 +20,4 @@ A key-value table: `user:<sha256 token>` (diet, allergens, city, budget, locatio
 - Over ₹2,000 needs `confirm_large`; an external client's model could set it itself.
 - Restaurant descriptions are never returned, which blocks injection from that field.
 - ETA assumes the city centre and 20 km/h. Chat history is in memory.
+- Passwords are salted and hashed (PBKDF2). Accounts are stored separately from tokens.

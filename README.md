@@ -7,13 +7,15 @@ Food ordering over MCP with a chat agent. Live: https://twiggy-genie-bgf5.onrend
     echo "GEMINI_API_KEY=your_key" > .env   # see .env.example
     python genie.py                          # http://localhost:8000
 
-## Test token (no fixed logins)
+## Logins and test token
+Demo login: demo@twiggy.test / demo-pass-123 (veg, peanut allergy)
+
     curl -X POST https://twiggy-genie-bgf5.onrender.com/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 Send it as `Authorization: Bearer <token>` to `/mcp`.
 
 ## Feature status
-- Done: MCP tools, per-user tokens, confirmation flow, diet and allergen rules, chat with tool trace and cart, order status simulator, tests.
-- Partial: profile (no sign up, login or address), search filters (no veg filter), replies arrive whole, not word by word.
+- Done: sign up, login and address, MCP tools, per-user tokens, confirmation flow, diet and allergen rules, chat with tool trace and cart, order status simulator, tests.
+- Partial: search filters work through the MCP tool only (no REST search API), replies arrive whole, not word by word.
 - Not done: Postgres (SQLite, wiped on redeploy or restart on Render free), separate REST commerce API, G2, G3, bonuses.
 
 ## Tests and evals
