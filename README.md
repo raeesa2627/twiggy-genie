@@ -5,7 +5,7 @@ AI-powered Indian food ordering platform over MCP (`Streamable HTTP`) with a dar
 ```bash
 cd twiggy
 pip install -r requirements.txt
-echo "GEMINI_API_KEY=your_key" > .env   # see .env.example
+echo "GEMINI_API_KEY=your_key" > .env   
 python genie.py                          # http://localhost:8000
 ```
 
@@ -15,7 +15,7 @@ python genie.py                          # http://localhost:8000
 - `TRUST_PROXY_HEADERS=1`: Enable **only** when deployed behind a trusted reverse proxy (e.g. Render) that strips/overwrites client-supplied `X-Forwarded-Proto` headers.
 
 ## Logins and Test Tokens
-Demo login: `demo@twiggy.test` / `demo-pass-123` (veg, peanut allergy)
+Demo login: `demo@twiggy.test` / `demo-pass-123` (veg, peanut allergy) # only for testing, first sign up then login
 
 External MCP / eval token:
 ```bash
