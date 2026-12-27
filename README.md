@@ -116,8 +116,11 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+
 GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
+
 COOKIE_SECURE=0
+
 TRUST_PROXY_HEADERS=0
 
 Open .env and configure your Gemini API key and Google OAuth credentials.
