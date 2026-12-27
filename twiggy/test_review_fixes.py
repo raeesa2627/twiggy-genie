@@ -278,5 +278,24 @@ class ProfileAndAuth(unittest.TestCase):
         asyncio.run(go())
 
 
+class GoogleSignupAndPrompt(unittest.TestCase):
+    def test_bad_profile_keeps_google_signup_alive(self):
+        nonce = genie.save_google_pending("g-sub-1", "g1@t.test")
+        async def go():
+            async with httpx.AsyncClient(base_url=BASE, headers={"Origin": BASE}, cookies={"twiggy_google_pending": nonce}) as c:
+                bad = await c.post("/api/auth/google/complete", json={"address": "MG Road", "diet": "vegan", "city": "Pune", "budget": 400})
+                self.assertEqual(bad.status_code, 400, bad.text)
+                ok = await c.post("/api/auth/google/complete", json={"address": "MG Road", "diet": "veg", "city": "Pune", "budget": 400})
+                self.assertEqual(ok.status_code, 200, ok.text)
+                self.assertEqual(ok.json()["email"], "g1@t.test")
+                again = await c.post("/api/auth/google/complete", json={"address": "MG Road", "diet": "veg", "city": "Pune", "budget": 400})
+                self.assertEqual(again.status_code, 401)  # pending used up after success
+        asyncio.run(go())
+        self.assertIsNotNone(core.google_account("g-sub-1"))
+
+    def test_prompt_defaults_to_english(self):
+        self.assertIn("Reply in English by default", genie.SYSTEM)
+
+
 if __name__ == "__main__":
     unittest.main()
