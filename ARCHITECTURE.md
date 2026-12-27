@@ -1,26 +1,27 @@
 # Architecture
 ```mermaid
 flowchart LR
-  B[Browser] -->|/chat| G[Genie agent]
+  B[Browser] -->|"Cookie + CSRF (/api/session/*, /api/*, /chat)"| G[Genie agent]
   G -->|tool calling| L[Gemini]
   G -->|MCP + bearer token| M[MCP server /mcp]
-  X[Claude / Cursor / Inspector] --> M
+  X[Claude / Cursor / Inspector] -->|Bearer token| M
   M --> C[core.py: commerce and guardrails] --> S[(SQLite)]
   C --> J[dataset JSON]
 ```
-Genie and the MCP server run in one process.
+Genie and the MCP server run in one process (`genie.py` + `server.py`).
 
 ## Data model
-A key-value table: `user:<sha256 token>` (diet, allergens, city, budget, location, cart), `confirm:<id>` (user, cart, total, expiry), `order:<id>` (user, total, time, cancelled).
+SQLite key-value table `kv(k, v)`:
+- `account:<email>` (PBKDF2-SHA256 salt/hash, `uid`)
+- `user:<id>` (diet, allergens, city, budget, lat/lng, cart, address, email)
+- `token:<sha256>` -> `uid`, `csrf:<sha256>` -> CSRF secret, `token_exp:<sha256>` -> expiry timestamp (24h for browser sessions)
+- `confirm:<id>` (user, cart snapshot, total, 5-minute expiry, state)
+- `order:<id>` (user, total, placed timestamp, cancelled flag, items snapshot, restaurant, address)
 
-## Trade-offs
-- Rules live in core.py, so no prompt or client can skip allergen, diet or closed-restaurant checks.
-- Confirmation ids are stored server-side, single use, 5 minutes, tied to user and cart.
-- The server requires `confirm_order` before `place_order`, plus `confirm_large_order` for totals over ₹2,000. Placement consumes the confirmation and creates the order in one transaction.
-- Confirmation tools define an explicit protocol boundary. A backend cannot independently prove that a human said yes when an MCP client invokes a confirmation tool. External MCP clients remain responsible for obtaining human consent before calling it.
-- Chat sessions are keyed by authenticated user id, expire after 30 minutes of inactivity, and retain at most 24 history entries.
-- Cart mutations, previews, and order placement share a database lock and transaction boundary. Agent turns serialize per authenticated user while unrelated users can proceed concurrently.
-- An external MCP client can invoke `confirm_order` and `confirm_large_order` itself. The server enforces the confirmation protocol, but cannot prove that a human provided consent.
-- Restaurant descriptions are never returned, which blocks injection from that field.
-- ETA assumes the city centre and 20 km/h. Chat history is in memory.
-- Passwords are salted and hashed (PBKDF2). Accounts are stored separately from tokens.
+## Security & Trade-offs
+- **Rules live in `core.py`**: No prompt or client can skip allergen, diet (`veg`, `jain`, `eggetarian`, `nonveg`), city, closed-restaurant, or confirmation checks.
+- **Browser vs MCP Auth**: Browser sessions use cookie-only endpoints (`/api/session/login`, `/api/session/signup`, `/api/me`, `/api/logout`) with `HttpOnly`, `SameSite=Lax`, `Secure` (HTTPS / `COOKIE_SECURE=1` / opt-in `TRUST_PROXY_HEADERS=1`), server-verified `X-CSRF-Token`, and scheme+host `Origin` validation; raw bearer tokens are never returned to browser JS or stored in `localStorage`/`sessionStorage`. External MCP/eval clients continue using `Authorization: Bearer <token>`.
+- **Confirmation protocol**: Single-use, 5-minute `confirmation_id`s bound to user and exact cart. `confirm_order` is required before `place_order`, plus `confirm_large_order` for totals over ₹2,000. Placement consumes the confirmation and creates the order in one `begin immediate` SQLite transaction. `genie.py` strips confirmation/placement tools from Gemini's tool list and handles `"yes"` statefully.
+- **Prompt injection defense**: Restaurant `description` is never returned by MCP tools or REST discovery/menu/search endpoints.
+- **Concurrency & Sessions**: Cart mutations, previews, and order placement share `DB_LOCK` (`threading.RLock()`) and SQLite transactions. Chat turns serialize per authenticated user (`SESSION_TTL = 1800`, `HISTORY_LIMIT = 24`, in memory).
+- **ETA**: Assumes city-center baseline at 20 km/h + dish `prep_minutes`.

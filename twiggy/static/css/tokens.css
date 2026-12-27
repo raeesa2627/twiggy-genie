@@ -1,0 +1,97 @@
+/* Twiggy Genie — Design System Tokens
+ * Dark Premium Cinematic palette & scales
+ */
+:root {
+  /* Surfaces */
+  --bg: #101114;
+  --bg-deep: #0b0c0f;
+  --surface: #191b20;
+  --surface-hover: #1f2229;
+  --elevated: #22252b;
+  --elevated-hover: #2a2e36;
+
+  /* Brand & accents */
+  --primary: #ff783f;
+  --primary-hover: #ff8a57;
+  --primary-active: #eb662f;
+  --primary-soft: rgba(255, 120, 63, 0.14);
+  --primary-border: rgba(255, 120, 63, 0.38);
+  --secondary: #ffb36b;
+  --secondary-soft: rgba(255, 179, 107, 0.14);
+
+  /* Text */
+  --text: #f7f7f5;
+  --text-secondary: #a1a4ac;
+  --text-muted: #727680;
+  --text-inverse: #101114;
+
+  /* Borders & dividers */
+  --border: #30333a;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: #41454f;
+
+  /* Semantic */
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --success-border: rgba(52, 211, 153, 0.34);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.34);
+  --error: #f87171;
+  --error-soft: rgba(248, 113, 113, 0.14);
+  --error-border: rgba(248, 113, 113, 0.38);
+
+  /* Typography */
+  --font-display: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 2rem;
+  --text-hero: clamp(2rem, 4vw, 3.1rem);
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radii (16-22px cards) */
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-card: 18px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.56);
+  --shadow-glow: 0 8px 28px rgba(255, 120, 63, 0.28);
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-med: 240ms;
+  --dur-slow: 380ms;
+
+  /* Layout */
+  --nav-height: 68px;
+  --mobile-nav-height: 64px;
+  --container-max: 1320px;
+  --z-nav: 30;
+  --z-drawer: 60;
+  --z-modal: 80;
+  --z-toast: 100;
+}
