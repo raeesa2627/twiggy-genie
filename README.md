@@ -113,6 +113,7 @@ Copy the example environment file and add your credentials:
 
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.5-flash-lite
+
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
