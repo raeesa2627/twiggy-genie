@@ -22,6 +22,8 @@ const initialState = () => ({
   },
   chatMessages: [],
   chatBusy: false,
+  usual: null,         // usual order from past orders (G2)
+  speakTick: 0,        // re-render trigger for voice controls
   orders: [],
   activeOrder: null,
   preview: null,

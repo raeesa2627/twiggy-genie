@@ -56,9 +56,16 @@ class Guardrails(unittest.TestCase):
         self.assertEqual(core.confirm(self.t, cid)["status"], "confirmed")
         self.assertEqual(core.place(self.t, cid)["status"], "PLACED")
 
-    def test_missing_confirmation_rejected(self):
+    def test_preview_id_alone_places_small_order(self):
+        # Contract: place_order works with the confirmation id from preview_order (single use).
         cid = self.ready_order()
+        self.assertEqual(core.place(self.t, cid)["status"], "PLACED")
         with self.assertRaises(core.Refused): core.place(self.t, cid)
+
+    def test_missing_confirmation_rejected(self):
+        self.ready_order()
+        for bad in ("", "made-up-id", None):
+            with self.assertRaises((core.Refused, TypeError)): core.place(self.t, bad)
 
     def test_expired_confirmation_rejected(self):
         cid = self.ready_order()

@@ -80,6 +80,8 @@ export const api = {
   sessionSignup: (payload) => request("/api/session/signup", { method: "POST", body: payload, skipAuthRedirect: true }),
   me: () => request("/api/me", { skipAuthRedirect: true }),
   logout: () => request("/api/logout", { method: "POST", skipAuthRedirect: true }),
+  updateProfile: (patch) => request("/api/me", { method: "PATCH", body: patch }),
+  usual: () => request("/api/usual"),
 
   // Discovery (safe catalog data from core.py)
   restaurants: ({ cuisine = "", query = "" } = {}) => {

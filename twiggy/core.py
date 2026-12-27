@@ -6,6 +6,8 @@ R, D = load("restaurants.json"), load("dishes.json")
 DIETS = {"veg": {"veg"}, "jain": {"veg"}, "eggetarian": {"veg", "egg"}, "nonveg": {"veg", "egg", "nonveg"}}
 STATES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 TTL, STEP, LARGE = 300, 30, 2000
+MAX_FAILED_LOGINS, LOCK_SECONDS = 5, 900
+MAX_KM_FROM_CITY = 60  # a delivery location must be inside the city it was set for
 SESSION_TOKEN_TTL = 86400  # 24h server-side expiry for browser session tokens
 db = sqlite3.connect(os.getenv("DB", "twiggy.db"), check_same_thread=False, isolation_level=None)
 db.execute("create table if not exists kv(k text primary key, v text)")
@@ -91,34 +93,65 @@ def _validate_allergens(allergens):
         raise Refused("allergens must be a list of strings")
     return [a.strip().lower() for a in allergens if a.strip()]
 
-def new_user(diet, allergens=(), city="Bengaluru", budget=500, ttl=None):
-    if diet not in DIETS: raise Refused("unknown diet")
-    clean_allergens = _validate_allergens(allergens)
+def _validate_budget(budget):
     if isinstance(budget, bool) or not isinstance(budget, (int, float)) or not math.isfinite(budget) or budget <= 0:
         raise Refused("budget must be a positive number")
+    return budget
+
+def city_centre(city):
     pts = [r for r in R.values() if r["city"] == city]
     if not pts: raise Refused("unsupported city")
+    return sum(r["lat"] for r in pts) / len(pts), sum(r["lng"] for r in pts) / len(pts)
+
+def km(lat1, lng1, lat2, lng2):
+    x = math.radians(lng2 - lng1) * math.cos(math.radians((lat1 + lat2) / 2))
+    return 6371 * math.hypot(x, math.radians(lat2 - lat1))
+
+def _location(city, lat=None, lng=None):
+    """Delivery point: the user's own lat/lng if given (must be inside the city), else the city centre."""
+    clat, clng = city_centre(city)
+    if lat is None and lng is None: return clat, clng
+    ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (lat, lng))
+    if not ok: raise Refused("lat and lng must both be numbers")
+    if km(clat, clng, lat, lng) > MAX_KM_FROM_CITY: raise Refused(f"that location is not in {city}")
+    return float(lat), float(lng)
+
+def new_user(diet, allergens=(), city="Bengaluru", budget=500, ttl=None, lat=None, lng=None):
+    if diet not in DIETS: raise Refused("unknown diet")
+    clean_allergens = _validate_allergens(allergens)
+    _validate_budget(budget)
+    ulat, ulng = _location(city, lat, lng)
     uid = "user:" + secrets.token_hex(8)
-    put(uid, {"diet": diet, "allergens": clean_allergens, "city": city,
-        "budget": budget, "lat": sum(r["lat"] for r in pts) / len(pts),
-        "lng": sum(r["lng"] for r in pts) / len(pts), "cart": {}})
+    put(uid, {"diet": diet, "allergens": clean_allergens, "city": city, "budget": budget,
+        "lat": ulat, "lng": ulng, "located": lat is not None, "cart": {}})
     return issue(uid, ttl=ttl)
 
-def signup(email, password, address, diet, allergens=(), city="Bengaluru", budget=500, ttl=None):
+def signup(email, password, address, diet, allergens=(), city="Bengaluru", budget=500, ttl=None, lat=None, lng=None):
     email = email.strip().lower()
     if "@" not in email or len(password) < 8 or not address.strip():
         raise Refused("need a valid email, an address and a password of 8+ characters")
     if get("account:" + email): raise Refused("account already exists, please log in")
-    token = new_user(diet, allergens, city, budget, ttl=ttl)
+    token = new_user(diet, allergens, city, budget, ttl=ttl, lat=lat, lng=lng)
     put(key(token), {**user(token), "address": address.strip(), "email": email})
     salt = secrets.token_hex(16)
     put("account:" + email, {"salt": salt, "hash": hashed(password, salt), "uid": key(token)})
     return token
 
 def login(email, password, ttl=None):
-    a = get("account:" + email.strip().lower())
+    email = email.strip().lower()
+    a = get("account:" + email)
+    if a and a.get("locked_until", 0) > time.time():
+        raise Refused("too many wrong passwords; try again in 15 minutes")
     if not a or not secrets.compare_digest(a["hash"], hashed(password, a["salt"])):
+        if a:
+            a["failed"] = a.get("failed", 0) + 1
+            if a["failed"] >= MAX_FAILED_LOGINS:
+                a["failed"], a["locked_until"] = 0, time.time() + LOCK_SECONDS
+            put("account:" + email, a)
         raise Refused("wrong email or password")
+    if a.get("failed") or a.get("locked_until"):
+        a.pop("locked_until", None); a["failed"] = 0
+        put("account:" + email, a)
     return issue(a["uid"], ttl=ttl)
 
 def user(token):
@@ -145,8 +178,32 @@ def profile(token):
         "city": u["city"],
         "budget": u["budget"],
         "address": u.get("address", ""),
+        "lat": u["lat"], "lng": u["lng"], "location_set": bool(u.get("located")),
         "cart": cart(u),
     }
+
+def update_profile(token, address=None, diet=None, allergens=None, budget=None, lat=None, lng=None):
+    """Edit the profile. Items that the new diet/allergens forbid are removed from the cart."""
+    uid = key(token or "")
+    with DB_LOCK:
+        u = user(token)
+        if address is not None:
+            if not isinstance(address, str) or not address.strip(): raise Refused("address cannot be empty")
+            u["address"] = address.strip()[:300]
+        if diet is not None:
+            if diet not in DIETS: raise Refused("unknown diet")
+            u["diet"] = diet
+        if allergens is not None: u["allergens"] = _validate_allergens(allergens)
+        if budget is not None: u["budget"] = _validate_budget(budget)
+        if lat is not None or lng is not None:
+            u["lat"], u["lng"] = _location(u["city"], lat, lng)
+            u["located"] = True
+        removed = [D[i]["name"] for i in list(u["cart"]) if unsafe(u, D[i])]
+        u["cart"] = {i: q for i, q in u["cart"].items() if not unsafe(u, D[i])}
+        put(uid, u)
+    out = profile(token)
+    out["removed_from_cart"] = removed
+    return out
 
 def unsafe(u, d):
     """Why this user must not get this dish, or None."""
@@ -162,7 +219,9 @@ def travel(u, r):
 def public(u, d):
     r = R[d["restaurant_id"]]  # description is never returned: it can hold injections
     return {"dish_id": d["id"], "name": d["name"], "price": d["price"], "spice_level": d["spice_level"],
-            "restaurant_id": r["id"], "restaurant": r["name"], "eta_minutes": d["prep_minutes"] + travel(u, r)}
+            "veg_type": d["veg_type"], "allergens": d["allergens"], "rating": d["rating"],
+            "restaurant_id": r["id"], "restaurant": r["name"], "restaurant_open": r["is_open"], "delivers_to_you": r["city"] == u["city"],
+            "eta_minutes": d["prep_minutes"] + travel(u, r)}
 
 def public_detail(u, d):
     r = R[d["restaurant_id"]]  # description is never returned: it can hold injections
@@ -217,6 +276,36 @@ def search_detail(token, cuisine=None, max_price=None, min_rating=0, max_eta=Non
     cap = max(1, min(int(limit), 50))
     return [public_detail(u, d) for d in _search_rows(u, cuisine, max_price, min_rating, max_eta, min_spice, query, veg_only)[:cap]]
 
+def _reason(u, d, max_price=None):
+    r = R[d["restaurant_id"]]
+    if why := unsafe(u, d): return why
+    if r["city"] != u["city"]: return "only available in " + r["city"]
+    if not r["is_open"]: return "restaurant is closed now"
+    if d["price"] > (max_price or u["budget"]): return f"costs ₹{d['price']}, above your limit of ₹{max_price or u['budget']}"
+    return None
+
+def explain(token, query, max_price=None):
+    """Why dishes or restaurants matching `query` are not offered to this user (allergen, diet, closed, city, price)."""
+    u = user(token)
+    q = (query or "").strip().lower()
+    tokens = q.split()
+    if not tokens: raise Refused("query is required")
+    seen, blocked, same_city_ok = set(), [], 0
+    for d in D.values():
+        r = R[d["restaurant_id"]]
+        if not all(t in f"{d['name']} {r['name']} {r['cuisine']}".lower() for t in tokens): continue
+        why = _reason(u, d, max_price)
+        if not why:
+            same_city_ok += 1
+            continue
+        k = (d["name"].split(" (")[0], why)
+        if k in seen: continue
+        seen.add(k)
+        blocked.append({"name": k[0], "restaurant": r["name"], "city": r["city"], "reason": why})
+    blocked.sort(key=lambda b: (b["city"] != u["city"], b["reason"]))
+    return {"query": query, "available_count": same_city_ok, "blocked": blocked[:8],
+            "known": bool(blocked) or same_city_ok > 0}
+
 def _safe_restaurant(u, r, safe_dishes):
     avg_prep = round(sum(d["prep_minutes"] for d in safe_dishes) / len(safe_dishes)) if safe_dishes else None
     eta = avg_prep + travel(u, r) if avg_prep is not None else None
@@ -242,7 +331,7 @@ def restaurants(token, cuisine=None, query=""):
     return out
 
 def _menu_rows(u, restaurant_id):
-    if restaurant_id not in R or R[restaurant_id]["city"] != u["city"]: raise Refused("restaurant not available")
+    if restaurant_id not in R: raise Refused("restaurant not available")
     return [d for d in D.values() if d["restaurant_id"] == restaurant_id and not unsafe(u, d)]
 
 def menu(token, restaurant_id):
@@ -317,10 +406,12 @@ def confirm(token, confirmation_id):
         return {"confirmation_id": confirmation_id, "status": p["state"], "requires_second_confirmation": c["total"] > LARGE}
 
 def confirm_large(token, confirmation_id):
+    """Second confirmation for totals above ₹2000 (after asking the user again)."""
     with DB_LOCK:
         p, _, c = _pending_confirmation(token, confirmation_id)
         if c["total"] <= LARGE: raise Refused("second confirmation is only required above ₹2000")
-        if p["state"] != "awaiting_large_confirmation": raise Refused("large-order confirmation not expected")
+        if p["state"] not in ("awaiting_confirmation", "awaiting_large_confirmation"):
+            raise Refused("large-order confirmation not expected")
         p["state"] = "confirmed"
         put("confirm:" + confirmation_id, p)
         return {"confirmation_id": confirmation_id, "status": "confirmed", "requires_second_confirmation": False}
@@ -337,7 +428,12 @@ def place(token, confirmation_id):
         db.execute("begin immediate")
         try:
             p, u, c = _pending_confirmation(token, confirmation_id)
-            if p["state"] != "confirmed":
+            # The preview id is the confirmation (single use, 5 minutes, bound to user and exact cart).
+            # Above ₹2000 the user must be asked again: confirm_large_order first.
+            if c["total"] > LARGE and p["state"] != "confirmed":
+                raise Refused(f"order total ₹{c['total']} is above ₹{LARGE}: ask the user to confirm again, "
+                              "then call confirm_large_order with this confirmation_id")
+            if c["total"] <= LARGE and p["state"] not in ("awaiting_confirmation", "confirmed"):
                 raise Refused("explicit confirmation is required before placing this order")
             oid = secrets.token_hex(6)
             _insert_order(oid, {
@@ -405,3 +501,24 @@ def cancel(token, oid):
         if track(token, oid)["status"] not in STATES[:2]: raise Refused("too late to cancel")
         put("order:" + oid, {**order(token, oid), "cancelled": True})
         return track(token, oid)
+
+def usual(token):
+    """The user's most frequent past order (not cancelled) that is still safe and orderable, or None."""
+    uid = key(token or "")
+    u = user(token)
+    counts = {}
+    for o in list_orders(token):
+        if o["cancelled"] or not o["items"]: continue
+        rid = o["items"][0]["restaurant_id"]
+        c = counts.setdefault(rid, {"times": 0, "dishes": {}, "last": 0})
+        c["times"] += 1; c["last"] = max(c["last"], o["placed"])
+        for i in o["items"]:
+            c["dishes"][i["dish_id"]] = c["dishes"].get(i["dish_id"], 0) + i["qty"]
+    for rid, c in sorted(counts.items(), key=lambda kv: (-kv[1]["times"], -kv[1]["last"])):
+        r = R[rid]
+        if r["city"] != u["city"] or not r["is_open"]: continue
+        items = [{**public(u, D[i]), "usual_qty": max(1, round(q / c["times"]))}
+                 for i, q in sorted(c["dishes"].items(), key=lambda kv: -kv[1]) if not unsafe(u, D[i])]
+        if items:
+            return {"restaurant_id": rid, "restaurant": r["name"], "times_ordered": c["times"], "items": items[:3]}
+    return None

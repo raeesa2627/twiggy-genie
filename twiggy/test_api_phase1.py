@@ -398,10 +398,7 @@ class Phase1RESTAndSecurityTests(unittest.IsolatedAsyncioTestCase):
             prev = (await c.post("/api/orders/preview", headers=headers)).json()
             cid = prev["confirmation_id"]
             self.assertFalse(prev["large_order"])
-            self.assertEqual((await c.post("/api/orders/place", json={"confirmation_id": cid}, headers=headers)).status_code, 400)
-            conf = await c.post("/api/orders/confirm", json={"confirmation_id": cid}, headers=headers)
-            self.assertEqual(conf.status_code, 200)
-            self.assertFalse(conf.json()["requires_second_confirmation"])
+            self.assertEqual((await c.post("/api/orders/place", json={"confirmation_id": "not-a-real-id"}, headers=headers)).status_code, 400)
             placed = await c.post("/api/orders/place", json={"confirmation_id": cid}, headers=headers)
             self.assertEqual(placed.status_code, 200)
             oid = placed.json()["order_id"]
@@ -449,9 +446,15 @@ class Phase1RESTAndSecurityTests(unittest.IsolatedAsyncioTestCase):
             await c1.post("/api/cart/item", json={"dish_id": big_dish, "quantity": 50}, headers=h1)
             self.assertEqual((await c2.get("/api/cart")).json()["items"], [])
 
-            # Cross-city menu access rejected (404)
+            # Other-city menus can be viewed but are marked and cannot be ordered from
             blr_rest_id = next(r["id"] for r in core.R.values() if r["city"] == "Bengaluru")
-            self.assertEqual((await c2.get(f"/api/restaurants/{blr_rest_id}/menu")).status_code, 404)
+            other_menu = await c2.get(f"/api/restaurants/{blr_rest_id}/menu")
+            self.assertEqual(other_menu.status_code, 200)
+            self.assertTrue(all(not d["delivers_to_you"] for d in other_menu.json()["items"]))
+            if other_menu.json()["items"]:
+                blocked = await c2.post("/api/cart/item", json={"dish_id": other_menu.json()["items"][0]["dish_id"], "quantity": 1}, headers=h2)
+                self.assertEqual(blocked.status_code, 400)
+            self.assertEqual((await c2.get("/api/restaurants/R999/menu")).status_code, 404)
 
             # Search respects each user's diet/city/allergens
             bob_search = await c2.get("/api/search?limit=50")
