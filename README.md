@@ -107,6 +107,26 @@ echo "GEMINI_API_KEY=your_key" > .env
 python genie.py                          # http://localhost:8000
 ```
 
+### 3. Configure environment variables
+
+Copy the example environment file and add your credentials:
+
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
+
+COOKIE_SECURE=0
+
+TRUST_PROXY_HEADERS=0
+
+Open .env and configure your Gemini API key and Google OAuth credentials.
+
+For production, configure these environment variables in your Render dashboard. Never commit .env or real API keys to GitHub.
+
 ### Production Environment Variables
 - `GEMINI_API_KEY`: Required for `/chat` and `eval.py`.
 - `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GENIE_STREAM=0` to turn off token streaming.
@@ -167,13 +187,13 @@ python test_review_fixes.py
 python eval.py 26             # stop genie.py first; add --multi for 6 multi-turn conversations
 ```
 
-### Regression Suite (63/63 passing)
+### Regression Suite (65/65 passing)
 - `test_core.py`: 17/17 OK
 - `test_genie_session.py`: 2/2 OK
 - `test_mcp_auth.py`: 4/4 OK
 - `test_mcp_contract.py`: 8/8 OK
 - `test_api_phase1.py`: 15/15 OK
-- `test_review_fixes.py`: 17/17 OK (real MCP client over HTTP: preview → place, 401, large orders, other-city menus, explain, usual; SSE order events; Gemini stream parsing and fallback; 10-turn chat history; preview summary + "haan"; profile edit and ETA; login lockout)
+- `test_review_fixes.py`: 19/19 OK (real MCP client over HTTP: preview → place, 401, large orders, other-city menus, explain, usual; SSE order events; Gemini stream parsing and fallback; 10-turn chat history; preview summary + "haan"; profile edit and ETA; login lockout)
 
 ### Eval Results (`python eval.py 26`, `gemini-3.5-flash-lite`)
 The script reports task success, constraint violations, average tool calls, latency, tokens and cost (USD, `PRICE_IN`/`PRICE_OUT` per 1M tokens, default $0.30 / $2.50 for gemini-3.5-flash-lite), and writes `eval_results.json`.
