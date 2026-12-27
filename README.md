@@ -15,7 +15,7 @@ python genie.py                          # http://localhost:8000
 - `TRUST_PROXY_HEADERS=1`: Enable **only** when deployed behind a trusted reverse proxy (e.g. Render) that strips/overwrites client-supplied `X-Forwarded-Proto` headers.
 
 ## Logins and Test Tokens
-Demo login: `demo@twiggy.test` / `demo-pass-123` (veg, peanut allergy) # only for testing, first sign up then login
+Demo login: `demo@twiggy.test` / `demo-pass-123` (veg, peanut allergy) # only for testing
 
 External MCP / eval token:
 ```bash
