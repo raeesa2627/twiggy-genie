@@ -107,6 +107,16 @@ echo "GEMINI_API_KEY=your_key" > .env
 python genie.py                          # http://localhost:8000
 ```
 
+ Configure environment variables
+
+Copy the example environment file and add your credentials:
+
+cp .env.example .env
+
+Open .env and configure your Gemini API key and Google OAuth credentials.
+
+For production, configure these environment variables in your Render dashboard. Never commit .env or real API keys to GitHub.
+
 ### Production Environment Variables
 - `GEMINI_API_KEY`: Required for `/chat` and `eval.py`.
 - `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GENIE_STREAM=0` to turn off token streaming.
