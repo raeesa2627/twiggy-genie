@@ -11,22 +11,14 @@ Twiggy Genie allows users to discover restaurants, explore menus, build carts, p
 
 ## Screenshots
 
-<!-- Add your screenshots to a screenshots/ folder in the repository. -->
-
 ### Genie Interface
-![Twiggy Genie Interface](screenshots/genie-interface.png)
+![Genie Interface](images/image-1.jpg)
 
 ### Restaurant Discovery
-![Restaurant Discovery](screenshots/restaurant-discovery.png)
+![Restaurant Discovery](images/image-2.jpg)
 
-### Cart and Order Preview
-![Cart and Order Preview](screenshots/order-preview.png)
-
-### MCP Inspector
-![MCP Inspector](screenshots/mcp-inspector.png)
-
-### Order Tracking
-![Order Tracking](screenshots/order-tracking.png)
+### Order Preview
+![Order Preview](images/image.jpg)
 
 ---
 
