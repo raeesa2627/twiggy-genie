@@ -15,19 +15,44 @@ const FALLBACK_IMAGE_SVG =
   "data:image/svg+xml," +
   encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">` +
-      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
-      `<stop offset="0%" stop-color="#22252b"/><stop offset="100%" stop-color="#141519"/>` +
-      `</linearGradient></defs>` +
-      `<rect width="400" height="260" fill="url(#g)"/>` +
-      `<circle cx="200" cy="122" r="54" fill="none" stroke="#ff783f" stroke-opacity="0.45" stroke-width="2"/>` +
-      `<circle cx="200" cy="122" r="34" fill="#ff783f" fill-opacity="0.12"/>` +
-      `<text x="200" y="130" text-anchor="middle" fill="#ffb36b" font-family="system-ui,sans-serif" font-size="20" font-weight="700">TG</text>` +
-      `<text x="200" y="206" text-anchor="middle" fill="#a1a4ac" font-family="system-ui,sans-serif" font-size="13">Twiggy Genie</text>` +
-      `</svg>`
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0%" stop-color="#22252b"/><stop offset="100%" stop-color="#141519"/>` +
+    `</linearGradient></defs>` +
+    `<rect width="400" height="260" fill="url(#g)"/>` +
+    `<circle cx="200" cy="122" r="54" fill="none" stroke="#ff783f" stroke-opacity="0.45" stroke-width="2"/>` +
+    `<circle cx="200" cy="122" r="34" fill="#ff783f" fill-opacity="0.12"/>` +
+    `<text x="200" y="130" text-anchor="middle" fill="#ffb36b" font-family="system-ui,sans-serif" font-size="20" font-weight="700">TG</text>` +
+    `<text x="200" y="206" text-anchor="middle" fill="#a1a4ac" font-family="system-ui,sans-serif" font-size="13">Twiggy Genie</text>` +
+    `</svg>`
   );
 
 export function cuisineImage(cuisine) {
   return CUISINE_IMAGES[cuisine] || FALLBACK_IMAGE_SVG;
+}
+
+export const DISH_IMAGES = {
+  "vada pav": "/static/assets/images/dishes/vada-pav.jpg",
+  "pav bhaji": "/static/assets/images/dishes/pav-bhaji.jpg",
+  "rasmalai": "/static/assets/images/dishes/rasmalai.jpg",
+  "kadai paneer": "/static/assets/images/dishes/kadai-paneer.jpg",
+  "dal makhani": "/static/assets/images/dishes/dal-makhani.jpg",
+  "chole bhature": "/static/assets/images/dishes/chole-bhature.jpg",
+  "medu vada": "/static/assets/images/dishes/medu-vada.jpg",
+  "idli sambar": "/static/assets/images/dishes/idli-sambar.jpg",
+};
+
+export function dishImage(dish) {
+  if (dish?.image && typeof dish.image === "string") {
+    return dish.image;
+  }
+
+  const name = String(dish?.name || "")
+    .toLowerCase()
+    .replace(/\s*\((large|regular|small|combo)\)\s*/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return DISH_IMAGES[name] || cuisineImage(dish?.cuisine);
 }
 
 export function attachImageFallback(img, fallbackSrc = FALLBACK_IMAGE_SVG) {

@@ -96,4 +96,11 @@ async def eval_token(req):
         return JSONResponse({"error": str(e)}, 400)
 
 if __name__ == "__main__":
+    import sys
+
+    # Ensure genie.py uses this exact FastMCP instance.
+    sys.modules["server"] = sys.modules[__name__]
+
+    import genie  # Register homepage, static, API and OAuth routes
+
     mcp.run(transport="streamable-http")

@@ -1,7 +1,113 @@
-# Twiggy Genie
-AI-powered Indian food ordering platform over MCP (`Streamable HTTP`) with a dark cinematic web interface and Gemini tool-calling agent. Live: https://twiggy-genie-bgf5.onrender.com (MCP: `/mcp`)
+# Twiggy Genie 🍜
 
-## Setup
+**AI-powered Indian food ordering over MCP (Model Context Protocol).**
+
+Twiggy Genie allows users to discover restaurants, explore menus, build carts, preview orders and place food orders through an AI assistant. It combines a Gemini-powered conversational agent, a commerce backend and a remote MCP server using Streamable HTTP.
+
+**Live Demo:** https://twiggy-genie-bgf5.onrender.com  
+**MCP Endpoint:** https://twiggy-genie-bgf5.onrender.com/mcp
+
+---
+
+## Screenshots
+
+<!-- Add your screenshots to a screenshots/ folder in the repository. -->
+
+### Genie Interface
+![Twiggy Genie Interface](screenshots/genie-interface.png)
+
+### Restaurant Discovery
+![Restaurant Discovery](screenshots/restaurant-discovery.png)
+
+### Cart and Order Preview
+![Cart and Order Preview](screenshots/order-preview.png)
+
+### MCP Inspector
+![MCP Inspector](screenshots/mcp-inspector.png)
+
+### Order Tracking
+![Order Tracking](screenshots/order-tracking.png)
+
+---
+
+## Key Features
+
+- **AI Food Ordering:** Conversational food discovery and ordering using Gemini.
+- **MCP Integration:** Remote MCP server using Streamable HTTP.
+- **Restaurant Discovery:** Search and filter restaurants and dishes.
+- **Dietary Guardrails:** Server-side vegetarian, Jain, eggetarian and non-vegetarian restrictions.
+- **Allergen Filtering:** Dish-level allergen validation based on catalog metadata.
+- **Budget Awareness:** Budget-aware dish discovery and order previews.
+- **Two-Step Confirmation:** Additional confirmation required for orders above ₹2,000.
+- **Secure Authentication:** Cookie-based browser sessions and bearer-token MCP authentication.
+- **Order Management:** Cart, checkout, order tracking and cancellation simulation.
+- **Visible Tool Traces:** Users can see the tools used by the Genie agent.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User / Browser] --> G[Genie Web Agent]
+    G --> L[Gemini API]
+    G --> C[Commerce Core]
+    X[External AI Clients] --> M[MCP Server]
+    M --> C
+    C --> DB[(SQLite)]
+    C --> D[Dataset JSON]
+```
+
+The Genie agent and MCP server share the same commerce core and business rules. External MCP-compatible clients can access the same commerce tools through the remote MCP endpoint.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python, Starlette |
+| AI | Google Gemini API |
+| Agent | Gemini Tool Calling |
+| MCP | FastMCP, Streamable HTTP |
+| Database | SQLite |
+| Frontend | HTML, CSS, JavaScript |
+| Authentication | Cookie sessions, bearer tokens |
+| Testing | Python test suite, MCP Inspector |
+| Deployment | Render |
+
+---
+
+## MCP Tools
+
+The MCP server exposes commerce operations including:
+
+- `search_restaurants`
+- `get_menu`
+- `add_to_cart`
+- `view_cart`
+- `preview_order`
+- `confirm_order`
+- `confirm_large_order`
+- `place_order`
+- `track_order`
+- `cancel_order`
+
+These tools allow external MCP-compatible assistants to interact with the same commerce backend used by Twiggy Genie.
+
+---
+
+## Local Setup
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/raeesa2627/twiggy-genie.git
+cd twiggy-genie
+```
+
+### 2. Install dependencies
+
 ```bash
 cd twiggy
 pip install -r requirements.txt
@@ -18,7 +124,6 @@ python genie.py                          # http://localhost:8000
 ## Logins and Test Tokens
 Demo login: `demo@twiggy.test` / `demo-pass-123` (veg, peanut allergy) # only for testing
 
-External MCP / eval token:
 ```bash
 curl -X POST https://twiggy-genie-bgf5.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
@@ -60,9 +165,7 @@ Flow: `add_to_cart` → `preview_order` → show it, get "yes" → `place_order(
   - Bonus: voice ordering (speech in with the browser microphone, `en-IN`; replies read aloud) and Hinglish ("do plate paneer, kam teekha", "haan" = yes).
 - **Not done**: Postgres migration (SQLite is used; free Render hosting wipes it on restart). Group orders.
 
-## Tests & Evaluations
 ```bash
-cd twiggy
 python test_core.py
 python test_genie_session.py
 python test_mcp_auth.py

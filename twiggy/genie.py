@@ -1,12 +1,18 @@
 """Genie: chat agent that orders through the Twiggy MCP server."""
 import asyncio, collections, json, os, re, threading
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 import httpx
 from dotenv import load_dotenv
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from starlette.responses import (
+    FileResponse, HTMLResponse, JSONResponse,
+    StreamingResponse, RedirectResponse
+)
+from google.oauth2 import id_token
+from google.auth.transport.requests import Request
+import secrets
 import core
 from server import mcp
 
@@ -54,6 +60,14 @@ CSRF_COOKIE = "twiggy_csrf"
 COOKIE_MAX_AGE = core.SESSION_TOKEN_TTL
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.realpath(os.path.join(BASE_DIR, "static"))
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.getenv(
+    "GOOGLE_REDIRECT_URI",
+    "http://localhost:8000/api/auth/google/callback"
+)
+GOOGLE_STATE_TTL = 600
+GOOGLE_PENDING_TTL = 600
 
 class CSRFError(Exception): pass
 
@@ -85,6 +99,48 @@ def api_json(data, status=200, no_store=True):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Pragma"] = "no-cache"
     return resp
+
+def save_oauth_state(state):
+    core.put("google_oauth_state:" + state, {
+        "expires": time.time() + GOOGLE_STATE_TTL
+    })
+
+
+def consume_oauth_state(state):
+    key = "google_oauth_state:" + state
+    record = core.get(key)
+    core.delete(key)
+
+    return bool(
+        record and record.get("expires", 0) > time.time()
+    )
+
+
+def save_google_pending(sub, email):
+    nonce = secrets.token_urlsafe(32)
+    core.put("google_pending:" + nonce, {
+        "sub": sub,
+        "email": email,
+        "expires": time.time() + GOOGLE_PENDING_TTL
+    })
+    return nonce
+
+
+def consume_google_pending(nonce):
+    if not nonce:
+        return None
+
+    key = "google_pending:" + nonce
+
+    with core.DB_LOCK:
+        record = core.get(key)
+
+        if not record or record.get("expires", 0) < time.time():
+            core.delete(key)
+            return None
+
+        core.delete(key)
+        return record
 
 def set_session_cookies(resp, req, token, csrf):
     secure = is_secure_request(req)
@@ -391,6 +447,193 @@ async def agent_turn(token, message, session_id):
             s["updated"] = time.time()
             s["history"] = trim_history(s["history"])
             yield {"cart": await call(mc, "view_cart", {})}
+
+@mcp.custom_route("/api/auth/google", methods=["GET"])
+async def google_login(req):
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        return api_json({"error": "Google login is not configured"}, 503)
+
+    state = secrets.token_urlsafe(32)
+    save_oauth_state(state)
+
+    params = {
+        "client_id": GOOGLE_CLIENT_ID,
+        "redirect_uri": GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "prompt": "select_account",
+    }
+
+    resp = RedirectResponse(
+        "https://accounts.google.com/o/oauth2/v2/auth?"
+        + urlencode(params),
+        status_code=302,
+    )
+    resp.set_cookie(
+        "twiggy_oauth_state",
+        state,
+        max_age=GOOGLE_STATE_TTL,
+        httponly=True,
+        secure=is_secure_request(req),
+        samesite="lax",
+        path="/api/auth/google",
+    )
+    return resp
+
+
+@mcp.custom_route("/api/auth/google/callback", methods=["GET"])
+async def google_callback(req):
+    state = req.query_params.get("state", "")
+    code = req.query_params.get("code", "")
+    cookie_state = req.cookies.get("twiggy_oauth_state", "")
+
+    resp = RedirectResponse("/", status_code=303)
+    resp.delete_cookie(
+        "twiggy_oauth_state",
+        path="/api/auth/google",
+        httponly=True,
+        secure=is_secure_request(req),
+        samesite="lax",
+    )
+
+    if (
+        not state
+        or not cookie_state
+        or not secrets.compare_digest(state, cookie_state)
+        or not consume_oauth_state(state)
+    ):
+        return RedirectResponse("/?google_error=invalid_state", status_code=303)
+
+    if req.query_params.get("error") or not code:
+        return RedirectResponse("/?google_error=cancelled", status_code=303)
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            token_response = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": GOOGLE_CLIENT_ID,
+                    "client_secret": GOOGLE_CLIENT_SECRET,
+                    "redirect_uri": GOOGLE_REDIRECT_URI,
+                    "grant_type": "authorization_code",
+                },
+                headers={"Accept": "application/json"},
+            )
+
+        token_response.raise_for_status()
+        token_data = token_response.json()
+        raw_id_token = token_data.get("id_token")
+
+        if not raw_id_token:
+            raise ValueError("Google did not return an ID token")
+
+        claims = id_token.verify_oauth2_token(
+            raw_id_token,
+            Request(),
+            GOOGLE_CLIENT_ID,
+            clock_skew_in_seconds=10,
+        )
+
+        if claims.get("iss") not in (
+            "accounts.google.com",
+            "https://accounts.google.com",
+        ):
+            raise ValueError("Invalid Google token issuer")
+
+        if claims.get("email_verified") is not True:
+            raise ValueError("Google email is not verified")
+
+        sub = claims.get("sub")
+        email = claims.get("email", "").strip().lower()
+
+        if not sub or "@" not in email:
+            raise ValueError("Google account information is incomplete")
+
+        uid = core.google_account(sub)
+
+        if uid:
+            if not core.get(uid):
+                raise ValueError("Linked Twiggy account does not exist")
+
+            token = core.issue(uid, ttl=core.SESSION_TOKEN_TTL)
+            csrf = core.csrf_token(token)
+            resp = RedirectResponse("/", status_code=303)
+            set_session_cookies(resp, req, token, csrf)
+            return resp
+
+        if core.get("account:" + email):
+            return RedirectResponse(
+                "/?google_error=account_exists",
+                status_code=303,
+            )
+
+        pending = save_google_pending(sub, email)
+        resp = RedirectResponse("/?google_profile=required", status_code=303)
+        resp.set_cookie(
+            "twiggy_google_pending",
+            pending,
+            max_age=GOOGLE_PENDING_TTL,
+            httponly=True,
+            secure=is_secure_request(req),
+            samesite="lax",
+            path="/",
+        )
+        return resp
+
+    except Exception as e:
+        
+        return RedirectResponse(
+        "/?google_error=verification_failed",
+        status_code=303
+    )
+
+@mcp.custom_route("/api/auth/google/complete", methods=["POST"])
+async def google_complete(req):
+    try:
+        if not req.headers.get("origin") or not same_origin_ok(req):
+            raise CSRFError("cross-origin request rejected")
+
+        require_json_content_type(req)
+
+        pending_id = req.cookies.get("twiggy_google_pending", "")
+        pending = consume_google_pending(pending_id)
+
+        if not pending:
+            return api_json({"error": "Google signup expired. Please try again."}, 401)
+
+        b = await read_json(req)
+
+        token = core.google_signup(
+            pending["sub"],
+            pending["email"],
+            b.get("address", ""),
+            b.get("diet", ""),
+            b.get("allergens", []),
+            b.get("city", "Bengaluru"),
+            b.get("budget", 500),
+            ttl=core.SESSION_TOKEN_TTL,
+        )
+        
+
+        csrf = core.csrf_token(token)
+        data = core.profile(token)
+        data["csrf_token"] = csrf
+
+        resp = api_json(data)
+        set_session_cookies(resp, req, token, csrf)
+        resp.delete_cookie(
+            "twiggy_google_pending",
+            path="/",
+            httponly=True,
+            secure=is_secure_request(req),
+            samesite="lax",
+        )
+        return resp
+
+    except (core.Refused, CSRFError, KeyError, ValueError, AttributeError) as e:
+        return error_response(e)
 
 @mcp.custom_route("/api/session/{action}", methods=["POST"])
 async def session_auth(req):
