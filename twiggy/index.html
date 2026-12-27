@@ -1,35 +1,43 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Twiggy Genie</title>
-<style>body{font:15px system-ui;max-width:900px;margin:auto;padding:12px;display:flex;flex-wrap:wrap;gap:16px}
-h2,form#p{width:100%;margin:0}main{flex:2;min-width:280px}aside{flex:1;min-width:220px}
-#log div{margin:8px 0;white-space:pre-wrap}.me{text-align:right;font-weight:600}
-.tool{font:12px monospace;opacity:.6;overflow-wrap:anywhere}input,select,button{padding:8px}#m{width:70%}</style>
-<h2>Twiggy Genie</h2>
-<form id="p"><input id="em" type="email" placeholder="email"> <input id="pw" type="password" placeholder="password (8+)"> <button type="button" id="li">Log in</button><br>New here? <input id="ad" placeholder="delivery address"> Diet <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select>
-<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
-<input id="al" placeholder="allergies: peanut, dairy"> ₹<input id="bud" type="number" value="500" size="6"> <button>Sign up</button></form>
-<main><div id="log"></div><form id="f"><input id="m" placeholder="Something spicy under ₹300" disabled> <button>Send</button></form></main>
-<aside><h3>Cart</h3><div id="cart">Empty</div></aside>
-<script>
-const $=id=>document.getElementById(id);let token,busy=false;
-function add(cls,text){const d=document.createElement('div');d.className=cls;d.textContent=text;$('log').append(d);d.scrollIntoView()}
-async function auth(action,body){
- const r=await fetch('/api/'+action,{method:'POST',body:JSON.stringify(body)}),j=await r.json();
- if(!j.token){add('tool',j.error);return}
- token=j.token;$('m').disabled=false;$('log').textContent='';$('cart').textContent='Empty';add('tool','Logged in')}
-const creds=()=>({email:$('em').value,password:$('pw').value});
-$('li').onclick=()=>auth('login',creds());
-$('p').onsubmit=e=>{e.preventDefault();auth('signup',{...creds(),address:$('ad').value,diet:$('diet').value,city:$('city').value,budget:+$('bud').value,allergens:$('al').value.split(',').map(x=>x.trim()).filter(Boolean)})};
-$('f').onsubmit=async e=>{e.preventDefault();const msg=$('m').value.trim();if(!msg||!token||busy)return;
- busy=true;$('m').value='';add('me',msg);
- const r=await fetch('/chat',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({message:msg})});
- const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
- for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-  const lines=buf.split('\n');buf=lines.pop();
-  for(const l of lines){const ev=JSON.parse(l);
-   if(ev.tool)add('tool','🔧 '+ev.tool+' '+JSON.stringify(ev.args)+(ev.result.error?' ✗ '+ev.result.error:' ✓'));
-   if(ev.reply)add('bot',ev.reply);
-   if(ev.cart&&ev.cart.items)$('cart').textContent=ev.cart.items.length?ev.cart.items.map(i=>i.qty+' × '+i.name+' ₹'+i.price).join('\n')+'\nTotal ₹'+ev.cart.total:'Empty'}}
- busy=false};
-</script>
-<style>#cart{white-space:pre-wrap}</style>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <title>Twiggy Genie — AI Food Ordering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/layout.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+  <link rel="stylesheet" href="/static/css/auth.css">
+  <link rel="stylesheet" href="/static/css/discovery.css">
+  <link rel="stylesheet" href="/static/css/chat.css">
+  <link rel="stylesheet" href="/static/css/cart.css">
+  <link rel="stylesheet" href="/static/css/orders.css">
+</head>
+<body>
+  <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="spinner spinner-lg" aria-hidden="true"></div>
+      <span>Restoring your Twiggy Genie session…</span>
+    </div>
+  </div>
+
+  <div id="auth-root" class="hidden"></div>
+
+  <div id="app-shell" class="app-shell hidden">
+    <header id="top-nav" class="top-nav"></header>
+    <main id="app-main" class="app-main"></main>
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation"></nav>
+  </div>
+
+  <div id="drawer-root"></div>
+  <div id="modal-root"></div>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

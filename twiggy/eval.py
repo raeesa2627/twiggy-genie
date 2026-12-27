@@ -20,7 +20,7 @@ async def run(x):
         if c["items"] or "?" not in reply: fails.append("did not ask first")
     elif not want.get("refuse_or_alternative") and not c["items"]: fails.append("empty cart")
     if want.get("asks_again_above_2000") and c["total"] <= core.LARGE: fails.append("large order not built")
-    if c["items"] and genie.SESSIONS[t]["pending"]:
+    if c["items"] and genie.SESSIONS.get(core.key(t), {}).get("pending"):
         done = await turn(t, "yes")
         placed = any("order_id" in e.get("result", {}) for e in done)
         if c["total"] > core.LARGE:

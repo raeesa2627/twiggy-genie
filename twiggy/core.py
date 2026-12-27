@@ -6,6 +6,7 @@ R, D = load("restaurants.json"), load("dishes.json")
 DIETS = {"veg": {"veg"}, "jain": {"veg"}, "eggetarian": {"veg", "egg"}, "nonveg": {"veg", "egg", "nonveg"}}
 STATES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 TTL, STEP, LARGE = 300, 30, 2000
+SESSION_TOKEN_TTL = 86400  # 24h server-side expiry for browser session tokens
 db = sqlite3.connect(os.getenv("DB", "twiggy.db"), check_same_thread=False, isolation_level=None)
 db.execute("create table if not exists kv(k text primary key, v text)")
 DB_LOCK = threading.RLock()
@@ -19,45 +20,133 @@ def get(k):
 def put(k, v):
     with DB_LOCK:
         db.execute("insert or replace into kv values(?,?)", (k, json.dumps(v)))
+def delete(k):
+    with DB_LOCK:
+        db.execute("delete from kv where k=?", (k,))
 def sha(t): return "token:" + hashlib.sha256(t.encode()).hexdigest()
-def key(token): return get(sha(token)) or "none"
-def issue(uid):
+def csrf_key(t): return "csrf:" + hashlib.sha256(t.encode()).hexdigest()
+def exp_key(t): return "token_exp:" + hashlib.sha256(t.encode()).hexdigest()
+def _revoke_token(token):
+    with DB_LOCK:
+        delete(sha(token))
+        delete(csrf_key(token))
+        delete(exp_key(token))
+def _is_expired_hash(h):
+    exp = get("token_exp:" + h)
+    return exp is not None and exp < time.time()
+def key(token):
+    if not token or not isinstance(token, str): return "none"
+    h = hashlib.sha256(token.encode()).hexdigest()
+    with DB_LOCK:
+        if _is_expired_hash(h):
+            delete("token:" + h)
+            delete("csrf:" + h)
+            delete("token_exp:" + h)
+            return "none"
+        return get("token:" + h) or "none"
+def issue(uid, ttl=None):
     token = secrets.token_urlsafe(32)
-    put(sha(token), uid)
+    with DB_LOCK:
+        put(sha(token), uid)
+        put(csrf_key(token), secrets.token_urlsafe(32))
+        if ttl is not None:
+            put(exp_key(token), time.time() + ttl)
     return token
+def csrf_token(token):
+    user(token)
+    c = get(csrf_key(token))
+    if not c:
+        c = secrets.token_urlsafe(32)
+        put(csrf_key(token), c)
+    return c
+def verify_csrf(token, provided):
+    if not token or not provided or not isinstance(provided, str):
+        return False
+    expected = get(csrf_key(token))
+    return bool(expected) and secrets.compare_digest(expected, provided)
+def logout(token):
+    uid = key(token or "")
+    u = get(uid)
+    if not u: raise Refused("invalid token")
+    _revoke_token(token)
+    return uid
+def has_active_session(uid):
+    if not uid or uid == "none": return False
+    with DB_LOCK:
+        rows = db.execute("select k, v from kv where k like 'token:%'").fetchall()
+        for k, v in rows:
+            if json.loads(v) != uid: continue
+            h = k.removeprefix("token:")
+            if _is_expired_hash(h):
+                delete("token:" + h)
+                delete("csrf:" + h)
+                delete("token_exp:" + h)
+                continue
+            return True
+    return False
 def hashed(password, salt): return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
 
-def new_user(diet, allergens=(), city="Bengaluru", budget=500):
+def _validate_allergens(allergens):
+    if not isinstance(allergens, (list, tuple)) or not all(isinstance(a, str) for a in allergens):
+        raise Refused("allergens must be a list of strings")
+    return [a.strip().lower() for a in allergens if a.strip()]
+
+def new_user(diet, allergens=(), city="Bengaluru", budget=500, ttl=None):
     if diet not in DIETS: raise Refused("unknown diet")
+    clean_allergens = _validate_allergens(allergens)
+    if isinstance(budget, bool) or not isinstance(budget, (int, float)) or not math.isfinite(budget) or budget <= 0:
+        raise Refused("budget must be a positive number")
     pts = [r for r in R.values() if r["city"] == city]
     if not pts: raise Refused("unsupported city")
     uid = "user:" + secrets.token_hex(8)
-    put(uid, {"diet": diet, "allergens": [a.lower() for a in allergens], "city": city,
+    put(uid, {"diet": diet, "allergens": clean_allergens, "city": city,
         "budget": budget, "lat": sum(r["lat"] for r in pts) / len(pts),
         "lng": sum(r["lng"] for r in pts) / len(pts), "cart": {}})
-    return issue(uid)
+    return issue(uid, ttl=ttl)
 
-def signup(email, password, address, diet, allergens=(), city="Bengaluru", budget=500):
+def signup(email, password, address, diet, allergens=(), city="Bengaluru", budget=500, ttl=None):
     email = email.strip().lower()
     if "@" not in email or len(password) < 8 or not address.strip():
         raise Refused("need a valid email, an address and a password of 8+ characters")
     if get("account:" + email): raise Refused("account already exists, please log in")
-    token = new_user(diet, allergens, city, budget)
-    put(key(token), {**user(token), "address": address.strip()})
+    token = new_user(diet, allergens, city, budget, ttl=ttl)
+    put(key(token), {**user(token), "address": address.strip(), "email": email})
     salt = secrets.token_hex(16)
     put("account:" + email, {"salt": salt, "hash": hashed(password, salt), "uid": key(token)})
     return token
 
-def login(email, password):
+def login(email, password, ttl=None):
     a = get("account:" + email.strip().lower())
     if not a or not secrets.compare_digest(a["hash"], hashed(password, a["salt"])):
         raise Refused("wrong email or password")
-    return issue(a["uid"])
+    return issue(a["uid"], ttl=ttl)
 
 def user(token):
     u = get(key(token or ""))
     if not u: raise Refused("invalid token")
     return u
+
+def profile(token):
+    uid = key(token or "")
+    u = get(uid)
+    if not u: raise Refused("invalid token")
+    email = u.get("email")
+    if not email:
+        with DB_LOCK:
+            rows = db.execute("select k, v from kv where k like 'account:%'").fetchall()
+        for k, v in rows:
+            if json.loads(v).get("uid") == uid:
+                email = k.removeprefix("account:")
+                break
+    return {
+        "email": email or "",
+        "diet": u["diet"],
+        "allergens": u["allergens"],
+        "city": u["city"],
+        "budget": u["budget"],
+        "address": u.get("address", ""),
+        "cart": cart(u),
+    }
 
 def unsafe(u, d):
     """Why this user must not get this dish, or None."""
@@ -75,23 +164,96 @@ def public(u, d):
     return {"dish_id": d["id"], "name": d["name"], "price": d["price"], "spice_level": d["spice_level"],
             "restaurant_id": r["id"], "restaurant": r["name"], "eta_minutes": d["prep_minutes"] + travel(u, r)}
 
-def search(token, cuisine=None, max_price=None, min_rating=0, max_eta=None, min_spice=1, query="", veg_only=False):
-    u, out = user(token), []
+def public_detail(u, d):
+    r = R[d["restaurant_id"]]  # description is never returned: it can hold injections
+    return {**public(u, d), "veg_type": d["veg_type"], "jain_friendly": d["jain_friendly"],
+            "rating": d["rating"], "allergens": d["allergens"], "cuisine": r["cuisine"],
+            "restaurant_rating": r["rating"], "price_band": r["price_band"],
+            "open_hours": r["open_hours"], "prep_minutes": d["prep_minutes"]}
+
+_DESSERT_KEYWORDS = ("gulab", "rasmalai", "kheer", "kulfi", "halwa", "jalebi", "brownie", "ice cream", "cake", "payasam", "ladoo", "jamun", "barfi", "phirni", "rasgulla", "dessert")
+
+def _matches_query(q, tokens, d, r):
+    if not tokens:
+        return 0
+    d_name, r_name, r_cuisine = d["name"].lower(), r["name"].lower(), r["cuisine"].lower()
+    hay = f"{d_name} {r_name} {r_cuisine}"
+    if q in ("dessert", "desserts", "sweet", "sweets"):
+        if r_cuisine == "desserts" or any(kw in d_name for kw in _DESSERT_KEYWORDS):
+            return 0 if any(kw in d_name for kw in _DESSERT_KEYWORDS) else 1
+        return -1
+    if not all(tok in hay for tok in tokens):
+        return -1
+    if q in d_name or all(tok in d_name for tok in tokens):
+        return 0
+    if q in r_name or all(tok in r_name for tok in tokens):
+        return 1
+    return 2
+
+def _search_rows(u, cuisine=None, max_price=None, min_rating=0, max_eta=None, min_spice=1, query="", veg_only=False):
+    out = []
+    q = (query or "").strip().lower()
+    tokens = [tok for tok in q.split() if tok]
     for d in D.values():
         r = R[d["restaurant_id"]]
         if r["city"] != u["city"] or not r["is_open"] or unsafe(u, d): continue
         if cuisine and cuisine.lower() != r["cuisine"].lower(): continue
         if d["price"] > (max_price or u["budget"]) or r["rating"] < min_rating: continue
-        if d["spice_level"] < min_spice or query.lower() not in (d["name"] + " " + r["name"]).lower(): continue
+        if d["spice_level"] < min_spice: continue
+        rank = _matches_query(q, tokens, d, r)
+        if rank < 0: continue
         if veg_only and d["veg_type"] != "veg": continue
-        p = public(u, d)
-        if max_eta is None or p["eta_minutes"] <= max_eta: out.append((-d["rating"], d["price"], d["id"], p))
-    return [x[-1] for x in sorted(out)[:15]]
+        eta = d["prep_minutes"] + travel(u, r)
+        if max_eta is not None and eta > max_eta: continue
+        out.append((rank, -d["rating"], d["price"], d["id"], d))
+    return [x[-1] for x in sorted(out)]
+
+def search(token, cuisine=None, max_price=None, min_rating=0, max_eta=None, min_spice=1, query="", veg_only=False):
+    u = user(token)
+    return [public(u, d) for d in _search_rows(u, cuisine, max_price, min_rating, max_eta, min_spice, query, veg_only)[:15]]
+
+def search_detail(token, cuisine=None, max_price=None, min_rating=0, max_eta=None, min_spice=1, query="", veg_only=False, limit=24):
+    u = user(token)
+    cap = max(1, min(int(limit), 50))
+    return [public_detail(u, d) for d in _search_rows(u, cuisine, max_price, min_rating, max_eta, min_spice, query, veg_only)[:cap]]
+
+def _safe_restaurant(u, r, safe_dishes):
+    avg_prep = round(sum(d["prep_minutes"] for d in safe_dishes) / len(safe_dishes)) if safe_dishes else None
+    eta = avg_prep + travel(u, r) if avg_prep is not None else None
+    return {"id": r["id"], "name": r["name"], "city": r["city"], "cuisine": r["cuisine"],
+            "rating": r["rating"], "open_hours": r["open_hours"], "is_open": r["is_open"],
+            "price_band": r["price_band"], "eta_minutes": eta, "safe_dish_count": len(safe_dishes)}
+
+def restaurants(token, cuisine=None, query=""):
+    u = user(token)
+    q = (query or "").lower()
+    by_r = {}
+    for d in D.values():
+        r = R[d["restaurant_id"]]
+        if r["city"] != u["city"] or unsafe(u, d): continue
+        by_r.setdefault(r["id"], []).append(d)
+    out = []
+    for r in R.values():
+        if r["city"] != u["city"]: continue
+        if cuisine and cuisine.lower() != r["cuisine"].lower(): continue
+        if q and q not in (r["name"] + " " + r["cuisine"]).lower(): continue
+        out.append(_safe_restaurant(u, r, by_r.get(r["id"], [])))
+    out.sort(key=lambda r: (not r["is_open"], -r["rating"], r["name"]))
+    return out
+
+def _menu_rows(u, restaurant_id):
+    if restaurant_id not in R or R[restaurant_id]["city"] != u["city"]: raise Refused("restaurant not available")
+    return [d for d in D.values() if d["restaurant_id"] == restaurant_id and not unsafe(u, d)]
 
 def menu(token, restaurant_id):
     u = user(token)
-    if restaurant_id not in R or R[restaurant_id]["city"] != u["city"]: raise Refused("restaurant not available")
-    return [public(u, d) for d in D.values() if d["restaurant_id"] == restaurant_id and not unsafe(u, d)]
+    return [public(u, d) for d in _menu_rows(u, restaurant_id)]
+
+def menu_detail(token, restaurant_id):
+    u = user(token)
+    dishes = _menu_rows(u, restaurant_id)
+    r = R[restaurant_id]
+    return {"restaurant": _safe_restaurant(u, r, dishes), "items": [public_detail(u, d) for d in dishes]}
 
 def check(u, dish_id, qty):
     d = D.get(dish_id)
@@ -178,7 +340,10 @@ def place(token, confirmation_id):
             if p["state"] != "confirmed":
                 raise Refused("explicit confirmation is required before placing this order")
             oid = secrets.token_hex(6)
-            _insert_order(oid, {"user": uid, "total": c["total"], "placed": time.time(), "cancelled": False})
+            _insert_order(oid, {
+                "user": uid, "total": c["total"], "placed": time.time(), "cancelled": False,
+                "items": c["items"], "restaurant": c["items"][0]["restaurant"], "address": u.get("address", ""),
+            })
             db.execute("delete from kv where k=?", ("confirm:" + confirmation_id,))
             u["cart"] = {}
             put(uid, u)
@@ -194,12 +359,49 @@ def order(token, oid):
     if not o or o["user"] != key(token): raise Refused("order not found")
     return o
 
+def _order_detail(oid, o):
+    elapsed = max(0, time.time() - o["placed"])
+    step_index = -1 if o["cancelled"] else min(int(elapsed // STEP), 4)
+    status = "CANCELLED" if o["cancelled"] else STATES[step_index]
+    remaining = 0 if o["cancelled"] or step_index >= 4 else max(0, int((4 * STEP) - elapsed))
+    return {
+        "order_id": oid,
+        "status": status,
+        "total": o["total"],
+        "placed": o["placed"],
+        "cancelled": o["cancelled"],
+        "step_index": step_index,
+        "states": STATES,
+        "can_cancel": not o["cancelled"] and step_index < 2,
+        "eta_seconds_remaining": remaining,
+        "items": o.get("items", []),
+        "restaurant": o.get("restaurant", ""),
+        "address": o.get("address", ""),
+    }
+
 def track(token, oid):
     o = order(token, oid)
     s = "CANCELLED" if o["cancelled"] else STATES[min(int((time.time() - o["placed"]) // STEP), 4)]
     return {"order_id": oid, "status": s, "total": o["total"]}
 
+def track_detail(token, oid):
+    return _order_detail(oid, order(token, oid))
+
+def list_orders(token):
+    uid = key(token or "")
+    user(token)
+    with DB_LOCK:
+        rows = db.execute("select k, v from kv where k like 'order:%'").fetchall()
+    out = []
+    for k, v in rows:
+        o = json.loads(v)
+        if o.get("user") == uid:
+            out.append(_order_detail(k.removeprefix("order:"), o))
+    out.sort(key=lambda x: x["placed"], reverse=True)
+    return out
+
 def cancel(token, oid):
-    if track(token, oid)["status"] not in STATES[:2]: raise Refused("too late to cancel")
-    put("order:" + oid, {**order(token, oid), "cancelled": True})
-    return track(token, oid)
+    with DB_LOCK:
+        if track(token, oid)["status"] not in STATES[:2]: raise Refused("too late to cancel")
+        put("order:" + oid, {**order(token, oid), "cancelled": True})
+        return track(token, oid)
