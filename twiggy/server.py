@@ -11,6 +11,8 @@ class Cart(TypedDict):
     items: list[Line]; total: int
 class Preview(Cart):
     confirmation_id: str; over_budget: bool; large_order: bool
+class Confirmation(TypedDict):
+    confirmation_id: str; status: str; requires_second_confirmation: bool
 class Order(TypedDict):
     order_id: str; status: str; total: int
 
@@ -41,9 +43,17 @@ def preview_order(ctx: Context) -> Preview:
     """Show this to the user and wait for a yes before place_order."""
     return core.preview(tok(ctx))
 @mcp.tool()
-def place_order(ctx: Context, confirmation_id: str, confirm_large: bool = False) -> Order:
-    """Place only after the user said yes. confirm_large needs a second yes."""
-    return core.place(tok(ctx), confirmation_id, confirm_large)
+def confirm_order(ctx: Context, confirmation_id: str) -> Confirmation:
+    """Record the caller's explicit confirmation for this preview. Large orders need a second confirmation."""
+    return core.confirm(tok(ctx), confirmation_id)
+@mcp.tool()
+def confirm_large_order(ctx: Context, confirmation_id: str) -> Confirmation:
+    """Record the separate second confirmation required for orders above ₹2000."""
+    return core.confirm_large(tok(ctx), confirmation_id)
+@mcp.tool()
+def place_order(ctx: Context, confirmation_id: str) -> Order:
+    """Place an order only after the required confirmation operations have completed."""
+    return core.place(tok(ctx), confirmation_id)
 @mcp.tool()
 def track_order(ctx: Context, order_id: str) -> Order:
     """Order status."""

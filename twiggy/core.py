@@ -1,5 +1,5 @@
 """Commerce logic and guardrails. Every safety rule lives here, not in a prompt."""
-import hashlib, json, math, os, secrets, sqlite3, time
+import hashlib, json, math, os, secrets, sqlite3, threading, time
 
 load = lambda f: {x["id"]: x for x in json.load(open(os.path.join(os.path.dirname(__file__), "data", f)))}
 R, D = load("restaurants.json"), load("dishes.json")
@@ -8,13 +8,17 @@ STATES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 TTL, STEP, LARGE = 300, 30, 2000
 db = sqlite3.connect(os.getenv("DB", "twiggy.db"), check_same_thread=False, isolation_level=None)
 db.execute("create table if not exists kv(k text primary key, v text)")
+DB_LOCK = threading.RLock()
 
 class Refused(ValueError): pass
 
 def get(k):
-    row = db.execute("select v from kv where k=?", (k,)).fetchone()
+    with DB_LOCK:
+        row = db.execute("select v from kv where k=?", (k,)).fetchone()
     return json.loads(row[0]) if row else None
-def put(k, v): db.execute("insert or replace into kv values(?,?)", (k, json.dumps(v)))
+def put(k, v):
+    with DB_LOCK:
+        db.execute("insert or replace into kv values(?,?)", (k, json.dumps(v)))
 def sha(t): return "token:" + hashlib.sha256(t.encode()).hexdigest()
 def key(token): return get(sha(token)) or "none"
 def issue(uid):
@@ -105,33 +109,84 @@ def cart(u):
 
 def set_item(token, dish_id, qty):
     """Sets the quantity (not an increment); 0 removes."""
-    u = user(token)
-    if qty:
-        d = check(u, dish_id, qty)
-        if any(D[i]["restaurant_id"] != d["restaurant_id"] for i in u["cart"]):
-            raise Refused("cart holds another restaurant; remove those items first")
-        u["cart"][dish_id] = qty
-    else: u["cart"].pop(dish_id, None)
-    put(key(token), u)
-    return cart(u)
+    uid = key(token)
+    with DB_LOCK:
+        db.execute("begin immediate")
+        try:
+            u = user(token)
+            if qty:
+                d = check(u, dish_id, qty)
+                if any(D[i]["restaurant_id"] != d["restaurant_id"] for i in u["cart"]):
+                    raise Refused("cart holds another restaurant; remove those items first")
+                u["cart"][dish_id] = qty
+            else: u["cart"].pop(dish_id, None)
+            put(uid, u)
+            db.execute("commit")
+        except Exception:
+            db.execute("rollback")
+            raise
+        return cart(u)
 
 def preview(token):
-    u = user(token); c = cart(u)
-    if not c["items"]: raise Refused("cart is empty")
-    cid = secrets.token_urlsafe(12)
-    put("confirm:" + cid, {"user": key(token), "cart": u["cart"], "total": c["total"], "expires": time.time() + TTL})
-    return {**c, "confirmation_id": cid, "over_budget": c["total"] > u["budget"], "large_order": c["total"] > LARGE}
+    with DB_LOCK:
+        u = user(token); c = cart(u)
+        if not c["items"]: raise Refused("cart is empty")
+        cid = secrets.token_urlsafe(12)
+        put("confirm:" + cid, {"user": key(token), "cart": u["cart"], "total": c["total"],
+            "expires": time.time() + TTL, "state": "awaiting_confirmation"})
+        return {**c, "confirmation_id": cid, "over_budget": c["total"] > u["budget"], "large_order": c["total"] > LARGE}
 
-def place(token, confirmation_id, confirm_large=False):
-    u = user(token); k = "confirm:" + confirmation_id; p = get(k)
-    if not p or p["user"] != key(token) or p["expires"] < time.time(): raise Refused("invalid or expired confirmation id")
-    c = cart(u)  # re-checks allergens, diet and open status
-    if p["cart"] != u["cart"] or p["total"] != c["total"]: raise Refused("cart changed; preview again")
-    if c["total"] > LARGE and not confirm_large: raise Refused("over ₹2000: ask the user again, then set confirm_large")
-    db.execute("delete from kv where k=?", (k,))  # single use
-    oid = secrets.token_hex(6)
-    put("order:" + oid, {"user": key(token), "total": c["total"], "placed": time.time(), "cancelled": False})
-    u["cart"] = {}; put(key(token), u)
+def _pending_confirmation(token, confirmation_id):
+    p = get("confirm:" + confirmation_id)
+    if not p or p["user"] != key(token): raise Refused("invalid confirmation id")
+    if p["expires"] < time.time(): raise Refused("confirmation expired; preview again")
+    u = user(token)
+    c = cart(u)
+    if p["cart"] != u["cart"] or p["total"] != c["total"]:
+        raise Refused("cart changed; preview again")
+    return p, u, c
+
+def confirm(token, confirmation_id):
+    with DB_LOCK:
+        p, _, c = _pending_confirmation(token, confirmation_id)
+        if p["state"] != "awaiting_confirmation": raise Refused("confirmation already used or not expected")
+        p["state"] = "awaiting_large_confirmation" if c["total"] > LARGE else "confirmed"
+        put("confirm:" + confirmation_id, p)
+        return {"confirmation_id": confirmation_id, "status": p["state"], "requires_second_confirmation": c["total"] > LARGE}
+
+def confirm_large(token, confirmation_id):
+    with DB_LOCK:
+        p, _, c = _pending_confirmation(token, confirmation_id)
+        if c["total"] <= LARGE: raise Refused("second confirmation is only required above ₹2000")
+        if p["state"] != "awaiting_large_confirmation": raise Refused("large-order confirmation not expected")
+        p["state"] = "confirmed"
+        put("confirm:" + confirmation_id, p)
+        return {"confirmation_id": confirmation_id, "status": "confirmed", "requires_second_confirmation": False}
+
+def _insert_order(order_id, record):
+    put("order:" + order_id, record)
+
+def _before_order_commit():
+    pass
+
+def place(token, confirmation_id):
+    uid = key(token)
+    with DB_LOCK:
+        db.execute("begin immediate")
+        try:
+            p, u, c = _pending_confirmation(token, confirmation_id)
+            if p["state"] != "confirmed":
+                raise Refused("explicit confirmation is required before placing this order")
+            oid = secrets.token_hex(6)
+            _insert_order(oid, {"user": uid, "total": c["total"], "placed": time.time(), "cancelled": False})
+            db.execute("delete from kv where k=?", ("confirm:" + confirmation_id,))
+            u["cart"] = {}
+            put(uid, u)
+            _before_order_commit()
+            db.execute("commit")
+        except Exception:
+            db.execute("rollback")
+            raise
     return track(token, oid)
 
 def order(token, oid):
