@@ -6,7 +6,8 @@ import { getState, setState, subscribe, resetSessionState } from "./state.js";
 import { $, el, clear, formatINR, dietLabel, setButtonLoading } from "./utils.js";
 import { renderAuthView, restoreSession, performLogout } from "./auth.js";
 import { renderDiscoveryView, renderMenuModal, loadDiscovery, resetDiscoveryCache } from "./discovery.js";
-import { renderChatView, sendChatMessage } from "./chat.js";
+import { renderChatView, sendChatMessage, stopOrderStreams } from "./chat.js";
+import { renderProfileView } from "./profile.js";
 import { renderCartDrawer, renderCheckoutModal } from "./cart.js";
 import { renderOrdersView, loadOrders, stopOrderPolling } from "./orders.js";
 
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { id: "discover", label: "Discover" },
   { id: "chat", label: "Genie AI" },
   { id: "orders", label: "Orders" },
+  { id: "profile", label: "Profile" },
 ];
 
 function cartItemCount(cart) {
@@ -78,6 +80,7 @@ function renderTopNav(container, state) {
         setButtonLoading(btn, true, "...");
         authMessage = "";
         stopOrderPolling();
+        stopOrderStreams();
         resetDiscoveryCache();
         await performLogout();
       },
@@ -200,9 +203,12 @@ function render(state) {
       renderDiscoveryView(main, state, { onAskGenie: askGenie });
     }
   } else if (state.view === "chat") {
-    if (viewChanged || prev.chatMessages !== state.chatMessages || prev.chatBusy !== state.chatBusy || prev.cart !== state.cart) {
+    if (viewChanged || prev.chatMessages !== state.chatMessages || prev.chatBusy !== state.chatBusy || prev.cart !== state.cart ||
+        prev.usual !== state.usual || prev.speakTick !== state.speakTick) {
       renderChatView(main, state);
     }
+  } else if (state.view === "profile") {
+    if (viewChanged) renderProfileView(main, state);
   } else if (state.view === "orders") {
     if (viewChanged || prev.orders !== state.orders || prev.activeOrder !== state.activeOrder) {
       renderOrdersView(main, state);
@@ -243,6 +249,7 @@ document.addEventListener("keydown", (e) => {
 
 onUnauthorized((msg) => {
   stopOrderPolling();
+  stopOrderStreams();
   resetDiscoveryCache();
   authMessage = msg || "Your session expired. Please log in again.";
   resetSessionState();
