@@ -2,3 +2,4 @@ mcp>=1.10,<2
 httpx
 python-dotenv
 google-auth>=2.0,<3
+requests>=2.32,<3
