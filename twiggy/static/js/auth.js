@@ -318,6 +318,110 @@ function renderSignupForm(onAuthenticated) {
   return form;
 }
 
+function renderGoogleProfileForm(container, onAuthenticated) {
+  const errorBox = el("div", { class: "alert alert-error hidden", role: "alert" });
+  const address = el("input", {
+    class: "input", type: "text", placeholder: "Delivery address", required: true
+  });
+  const diet = el("select", { class: "select" },
+    ...DIET_OPTIONS.map((d) => el("option", { value: d.value }, d.label))
+  );
+  const city = el("select", { class: "select" },
+    ...CITY_OPTIONS.map((c) => el("option", { value: c }, c))
+  );
+  const budget = el("input", {
+    class: "input", type: "number", min: "50", value: "500", required: true
+  });
+  const allergens = new Set();
+
+  const chips = el("div", { class: "chip-group" },
+    ...ALLERGEN_OPTIONS.map((a) => {
+      const btn = el("button", {
+        type: "button", class: "chip",
+        onclick: () => {
+          if (allergens.has(a)) {
+            allergens.delete(a);
+            btn.classList.remove("selected");
+          } else {
+            allergens.add(a);
+            btn.classList.add("selected");
+          }
+        }
+      }, a.replace("_", " "));
+      return btn;
+    })
+  );
+
+  const submit = el("button", {
+    type: "submit", class: "btn btn-primary btn-block"
+  }, "Complete profile");
+
+  const form = el("form", {
+    class: "auth-form",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (submitting) return;
+
+      if (!address.value.trim() || Number(budget.value) <= 0) {
+        showError(errorBox, "Enter a delivery address and valid budget.");
+        return;
+      }
+
+      submitting = true;
+      setButtonLoading(submit, true, "Creating account...");
+
+      try {
+        const response = await fetch("/api/auth/google/complete", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            address: address.value.trim(),
+            diet: diet.value,
+            city: city.value,
+            budget: Number(budget.value),
+            allergens: [...allergens]
+          })
+        });
+
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not complete signup.");
+
+        applyAuthenticatedProfile(data);
+        history.replaceState({}, "", "/");
+        toast(`Welcome to Twiggy Genie, ${data.city}.`, "success");
+        onAuthenticated(data);
+      } catch (err) {
+        showError(errorBox, err.message || "Signup failed.");
+      } finally {
+        submitting = false;
+        setButtonLoading(submit, false);
+      }
+    }
+  },
+    errorBox,
+    el("div", { class: "field" },
+      el("label", { class: "field-label" }, "Delivery address"), address),
+    el("div", { class: "auth-grid-2" },
+      el("div", { class: "field" },
+        el("label", { class: "field-label" }, "Diet"), diet),
+      el("div", { class: "field" },
+        el("label", { class: "field-label" }, "City"), city)),
+    el("div", { class: "field" },
+      el("label", { class: "field-label" }, "Per-order budget (₹)"), budget),
+    el("div", { class: "field" },
+      el("span", { class: "field-label" }, "Allergies to avoid"), chips),
+    submit
+  );
+
+  clear(container);
+  container.append(
+    el("h2", {}, "Complete your taste profile"),
+    el("p", {}, "Google verified your email. Add your delivery preferences to continue."),
+    form
+  );
+}
+
 export function applyAuthenticatedProfile(profile) {
   setState({
     authChecked: true,
@@ -337,6 +441,24 @@ export function applyAuthenticatedProfile(profile) {
 export function renderAuthView(container, { mode = currentMode, message = "", onAuthenticated }) {
   currentMode = mode;
   clear(container);
+  const params = new URLSearchParams(location.search);
+  const googleError = params.get("google_error");
+
+  if (params.get("google_profile") === "required") {
+    renderGoogleProfileForm(container, onAuthenticated);
+    return;
+  }
+
+  if (!message && googleError) {
+    const errors = {
+      invalid_state: "Login session expired. Please try Google sign-in again.",
+      cancelled: "Google sign-in was cancelled.",
+      account_exists: "This email already has a password account. Log in with your password.",
+      verification_failed: "Google verification failed. Please try again."
+    };
+    message = errors[googleError] || "Google sign-in failed.";
+    history.replaceState({}, "", "/");
+  }
 
   const heroImg = attachImageFallback(
     el("img", {
@@ -414,14 +536,35 @@ export function renderAuthView(container, { mode = currentMode, message = "", on
   );
 
   const formNode =
-    currentMode === "login" ? renderLoginForm(onAuthenticated, message) : renderSignupForm(onAuthenticated);
+    currentMode === "login"
+      ? renderLoginForm(onAuthenticated, message)
+      : renderSignupForm(onAuthenticated);
 
+  const googleButton = el(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-google btn-block",
+      onclick: () => {
+        location.href = "/api/auth/google";
+      }
+    },
+    "Continue with Google"
+  );
+
+  const googleSection = el(
+    "div",
+    { class: "auth-form" },
+    el("div", { class: "auth-security-note" }, "Or continue with"),
+    googleButton
+  );
   const card = el(
     "div",
     { class: "auth-card" },
     cardHeader,
     el("div", { class: "auth-tabs", role: "tablist" }, tabLogin, tabSignup),
     formNode,
+    googleSection,
     el(
       "p",
       { class: "auth-security-note" },

@@ -6,6 +6,7 @@ import {
   el,
   clear,
   cuisineImage,
+  dishImage,
   attachImageFallback,
   formatINR,
   formatPriceBand,
@@ -142,11 +143,13 @@ function buildDishCard(dish, { restaurantClosed = false } = {}) {
   const thumb = attachImageFallback(
     el("img", {
       class: "dish-thumb",
-      src: cuisineImage(cuisine),
+      src: dishImage(dish),
       alt: `${dish.name}`,
       loading: "lazy",
     })
   );
+
+
 
   const addBtn = el(
     "button",
@@ -358,38 +361,38 @@ export function renderDiscoveryView(container, state, { onAskGenie } = {}) {
       el("div", {}, el("h2", {}, "Explore by cuisine"), el("p", {}, `Live kitchens delivering in ${user.city}`)),
       filters.cuisine
         ? el(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-ghost btn-sm",
-              onclick: () => updateFilter({ cuisine: "" }, true),
-            },
-            "Clear cuisine"
-          )
+          "button",
+          {
+            type: "button",
+            class: "btn btn-ghost btn-sm",
+            onclick: () => updateFilter({ cuisine: "" }, true),
+          },
+          "Clear cuisine"
+        )
         : null
     ),
     cuisines.length
       ? el(
-          "div",
-          { class: "cuisine-strip" },
-          ...cuisines.map(([name, count]) =>
+        "div",
+        { class: "cuisine-strip" },
+        ...cuisines.map(([name, count]) =>
+          el(
+            "button",
+            {
+              type: "button",
+              class: `cuisine-card ${filters.cuisine === name ? "active" : ""}`,
+              onclick: () => updateFilter({ cuisine: filters.cuisine === name ? "" : name }, true),
+            },
+            attachImageFallback(el("img", { src: cuisineImage(name), alt: name, loading: "lazy" })),
             el(
-              "button",
-              {
-                type: "button",
-                class: `cuisine-card ${filters.cuisine === name ? "active" : ""}`,
-                onclick: () => updateFilter({ cuisine: filters.cuisine === name ? "" : name }, true),
-              },
-              attachImageFallback(el("img", { src: cuisineImage(name), alt: name, loading: "lazy" })),
-              el(
-                "div",
-                { class: "cuisine-card-overlay" },
-                el("span", { class: "cuisine-card-name" }, name),
-                el("span", { class: "cuisine-card-count" }, `${count} kitchens`)
-              )
+              "div",
+              { class: "cuisine-card-overlay" },
+              el("span", { class: "cuisine-card-name" }, name),
+              el("span", { class: "cuisine-card-count" }, `${count} kitchens`)
             )
           )
         )
+      )
       : el("p", { class: "muted" }, discoveryLoading ? "Loading cuisines…" : "No cuisines found in this city.")
   );
 
@@ -468,49 +471,49 @@ export function renderDiscoveryView(container, state, { onAskGenie } = {}) {
   // Popular dishes / search results
   const dishesContent = discoveryError
     ? el(
-        "div",
-        { class: "state-card" },
-        el("h3", {}, "Couldn't load dishes"),
-        el("p", {}, discoveryError),
-        el("button", { type: "button", class: "btn btn-primary", onclick: () => loadDiscovery(true) }, "Retry")
-      )
+      "div",
+      { class: "state-card" },
+      el("h3", {}, "Couldn't load dishes"),
+      el("p", {}, discoveryError),
+      el("button", { type: "button", class: "btn btn-primary", onclick: () => loadDiscovery(true) }, "Retry")
+    )
     : discoveryLoading && !dishes.length
-    ? renderSkeletons(6)
-    : dishes.length
-    ? el("div", { class: "dish-grid" }, ...dishes.map((d) => buildDishCard(d)))
-    : el(
-        "div",
-        { class: "state-card" },
-        el("h3", {}, "No dishes match those filters"),
-        el("p", {}, "Try broadening your price, ETA, or spice filter, or ask Genie for safe alternatives."),
-        el(
+      ? renderSkeletons(6)
+      : dishes.length
+        ? el("div", { class: "dish-grid" }, ...dishes.map((d) => buildDishCard(d)))
+        : el(
           "div",
-          { style: "display:flex;gap:10px;flex-wrap:wrap;justify-content:center" },
+          { class: "state-card" },
+          el("h3", {}, "No dishes match those filters"),
+          el("p", {}, "Try broadening your price, ETA, or spice filter, or ask Genie for safe alternatives."),
           el(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-secondary",
-              onclick: () => {
-                setState({
-                  filters: { query: "", cuisine: "", vegOnly: false, maxPrice: "", minSpice: 1, maxEta: "", minRating: 0 },
-                });
-                runDishSearch();
+            "div",
+            { style: "display:flex;gap:10px;flex-wrap:wrap;justify-content:center" },
+            el(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-secondary",
+                onclick: () => {
+                  setState({
+                    filters: { query: "", cuisine: "", vegOnly: false, maxPrice: "", minSpice: 1, maxEta: "", minRating: 0 },
+                  });
+                  runDishSearch();
+                },
               },
-            },
-            "Reset filters"
-          ),
-          el(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-primary",
-              onclick: () => askGenie && askGenie(filters.query || "Find safe alternatives for me"),
-            },
-            "Ask Genie"
+              "Reset filters"
+            ),
+            el(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-primary",
+                onclick: () => askGenie && askGenie(filters.query || "Find safe alternatives for me"),
+              },
+              "Ask Genie"
+            )
           )
-        )
-      );
+        );
 
   const dishesSection = el(
     "section",
@@ -553,8 +556,8 @@ export function renderDiscoveryView(container, state, { onAskGenie } = {}) {
     discoveryLoading && !restaurants.length
       ? renderSkeletons(6)
       : visibleRestaurants.length
-      ? el("div", { class: "card-grid" }, ...visibleRestaurants.map(buildRestaurantCard))
-      : el(
+        ? el("div", { class: "card-grid" }, ...visibleRestaurants.map(buildRestaurantCard))
+        : el(
           "div",
           { class: "state-card" },
           el("h3", {}, "No restaurants match"),
@@ -575,73 +578,73 @@ export function renderMenuModal(container, state) {
   const body = active.loading
     ? el("div", { class: "state-card" }, el("div", { class: "spinner spinner-lg" }), el("p", {}, "Loading safe menu…"))
     : active.error
-    ? el(
+      ? el(
         "div",
         { class: "state-card" },
         el("h3", {}, "Could not load menu"),
         el("p", {}, active.error),
         el("button", { type: "button", class: "btn btn-primary", onclick: () => openRestaurantMenu(active.restaurantId) }, "Retry")
       )
-    : active.items.length
-    ? el(
-        "div",
-        { class: "dish-grid" },
-        ...active.items.map((d) => buildDishCard(d, { restaurantClosed: !active.restaurant?.is_open }))
-      )
-    : el(
-        "div",
-        { class: "state-card" },
-        el("h3", {}, "No safe dishes here"),
-        el("p", {}, "All dishes from this kitchen conflict with your dietary preference or allergen settings.")
-      );
+      : active.items.length
+        ? el(
+          "div",
+          { class: "dish-grid" },
+          ...active.items.map((d) => buildDishCard(d, { restaurantClosed: !active.restaurant?.is_open }))
+        )
+        : el(
+          "div",
+          { class: "state-card" },
+          el("h3", {}, "No safe dishes here"),
+          el("p", {}, "All dishes from this kitchen conflict with your dietary preference or allergen settings.")
+        );
 
   const r = active.restaurant;
   const header = r
     ? el(
+      "div",
+      { class: "modal-profile-hero" },
+      attachImageFallback(el("img", { src: cuisineImage(r.cuisine), alt: `${r.name} — ${r.cuisine}` })),
+      el("div", { class: "modal-profile-hero-scrim", "aria-hidden": "true" }),
+      el(
         "div",
-        { class: "modal-profile-hero" },
-        attachImageFallback(el("img", { src: cuisineImage(r.cuisine), alt: `${r.name} — ${r.cuisine}` })),
-        el("div", { class: "modal-profile-hero-scrim", "aria-hidden": "true" }),
+        { class: "modal-profile-hero-content" },
         el(
           "div",
-          { class: "modal-profile-hero-content" },
-          el(
-            "div",
-            { class: "rest-meta" },
-            el("span", { class: r.is_open ? "badge badge-success" : "badge badge-error" }, r.is_open ? "Open now" : "Closed"),
-            el("span", { class: "badge badge-accent" }, r.cuisine),
-            el("span", { class: "badge badge-neutral" }, formatPriceBand(r.price_band)),
-            typeof r.rating === "number" ? el("span", { class: "badge badge-neutral" }, `★ ${r.rating.toFixed(1)}`) : null
-          ),
-          el("h2", { style: "font-size:var(--text-2xl)" }, r.name),
-          el(
-            "div",
-            { class: "rest-meta" },
-            el("span", {}, r.city),
-            el("span", {}, "•"),
-            el("span", {}, `Hours: ${r.open_hours || "N/A"}`),
-            typeof r.eta_minutes === "number" ? el("span", {}, `• ~${r.eta_minutes} min est.`) : null,
-            el("span", {}, `• ${r.safe_dish_count} safe dishes`)
-          )
+          { class: "rest-meta" },
+          el("span", { class: r.is_open ? "badge badge-success" : "badge badge-error" }, r.is_open ? "Open now" : "Closed"),
+          el("span", { class: "badge badge-accent" }, r.cuisine),
+          el("span", { class: "badge badge-neutral" }, formatPriceBand(r.price_band)),
+          typeof r.rating === "number" ? el("span", { class: "badge badge-neutral" }, `★ ${r.rating.toFixed(1)}`) : null
         ),
+        el("h2", { style: "font-size:var(--text-2xl)" }, r.name),
         el(
-          "button",
-          {
-            type: "button",
-            class: "btn btn-secondary btn-sm",
-            style: "position:relative;z-index:2",
-            "aria-label": "Close menu",
-            onclick: close,
-          },
-          "Close"
+          "div",
+          { class: "rest-meta" },
+          el("span", {}, r.city),
+          el("span", {}, "•"),
+          el("span", {}, `Hours: ${r.open_hours || "N/A"}`),
+          typeof r.eta_minutes === "number" ? el("span", {}, `• ~${r.eta_minutes} min est.`) : null,
+          el("span", {}, `• ${r.safe_dish_count} safe dishes`)
         )
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-secondary btn-sm",
+          style: "position:relative;z-index:2",
+          "aria-label": "Close menu",
+          onclick: close,
+        },
+        "Close"
       )
+    )
     : el(
-        "div",
-        { class: "modal-header" },
-        el("h2", { style: "font-size:var(--text-xl)" }, "Restaurant menu"),
-        el("button", { type: "button", class: "btn btn-ghost btn-sm", "aria-label": "Close menu", onclick: close }, "Close")
-      );
+      "div",
+      { class: "modal-header" },
+      el("h2", { style: "font-size:var(--text-xl)" }, "Restaurant menu"),
+      el("button", { type: "button", class: "btn btn-ghost btn-sm", "aria-label": "Close menu", onclick: close }, "Close")
+    );
 
   const backdrop = el(
     "div",

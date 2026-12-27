@@ -121,6 +121,55 @@ def login(email, password, ttl=None):
         raise Refused("wrong email or password")
     return issue(a["uid"], ttl=ttl)
 
+def google_account(sub):
+    """Return the existing Twiggy user ID linked to a verified Google identity."""
+    if not sub:
+        return None
+    return get("google:" + sub)
+
+
+def google_signup(sub, email, address, diet, allergens=(),
+                  city="Bengaluru", budget=500, ttl=None):
+    """Create a new Google-authenticated account after profile completion."""
+    sub = str(sub).strip()
+    email = str(email).strip().lower()
+
+    if not sub or "@" not in email:
+        raise Refused("invalid Google identity")
+
+    if not address or not address.strip():
+        raise Refused("delivery address is required")
+
+    with DB_LOCK:
+        db.execute("begin immediate")
+        try:
+            if get("google:" + sub):
+                raise Refused("Google account already registered")
+
+            if get("account:" + email):
+                raise Refused(
+                    "An account already exists with this email. "
+                    "Log in with your password before linking Google."
+                )
+
+            token = new_user(diet, allergens, city, budget, ttl=ttl)
+            uid = key(token)
+
+            u = user(token)
+            u.update({
+                "email": email,
+                "address": address.strip()
+            })
+            put(uid, u)
+            put("google:" + sub, uid)
+
+            db.execute("commit")
+            return token
+
+        except Exception:
+            db.execute("rollback")
+            raise
+
 def user(token):
     u = get(key(token or ""))
     if not u: raise Refused("invalid token")

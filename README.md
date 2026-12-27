@@ -1,56 +1,294 @@
-# Twiggy Genie
-AI-powered Indian food ordering platform over MCP (`Streamable HTTP`) with a dark cinematic web interface and Gemini tool-calling agent. Live: https://twiggy-genie-bgf5.onrender.com (MCP: `/mcp`)
+# Twiggy Genie 🍜
 
-## Setup
+**AI-powered Indian food ordering over MCP (Model Context Protocol).**
+
+Twiggy Genie allows users to discover restaurants, explore menus, build carts, preview orders and place food orders through an AI assistant. It combines a Gemini-powered conversational agent, a commerce backend and a remote MCP server using Streamable HTTP.
+
+**Live Demo:** https://twiggy-genie-bgf5.onrender.com  
+**MCP Endpoint:** https://twiggy-genie-bgf5.onrender.com/mcp
+
+---
+
+## Screenshots
+
+<!-- Add your screenshots to a screenshots/ folder in the repository. -->
+
+### Genie Interface
+![Twiggy Genie Interface](screenshots/genie-interface.png)
+
+### Restaurant Discovery
+![Restaurant Discovery](screenshots/restaurant-discovery.png)
+
+### Cart and Order Preview
+![Cart and Order Preview](screenshots/order-preview.png)
+
+### MCP Inspector
+![MCP Inspector](screenshots/mcp-inspector.png)
+
+### Order Tracking
+![Order Tracking](screenshots/order-tracking.png)
+
+---
+
+## Key Features
+
+- **AI Food Ordering:** Conversational food discovery and ordering using Gemini.
+- **MCP Integration:** Remote MCP server using Streamable HTTP.
+- **Restaurant Discovery:** Search and filter restaurants and dishes.
+- **Dietary Guardrails:** Server-side vegetarian, Jain, eggetarian and non-vegetarian restrictions.
+- **Allergen Filtering:** Dish-level allergen validation based on catalog metadata.
+- **Budget Awareness:** Budget-aware dish discovery and order previews.
+- **Two-Step Confirmation:** Additional confirmation required for orders above ₹2,000.
+- **Secure Authentication:** Cookie-based browser sessions and bearer-token MCP authentication.
+- **Order Management:** Cart, checkout, order tracking and cancellation simulation.
+- **Visible Tool Traces:** Users can see the tools used by the Genie agent.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User / Browser] --> G[Genie Web Agent]
+    G --> L[Gemini API]
+    G --> C[Commerce Core]
+    X[External AI Clients] --> M[MCP Server]
+    M --> C
+    C --> DB[(SQLite)]
+    C --> D[Dataset JSON]
+```
+
+The Genie agent and MCP server share the same commerce core and business rules. External MCP-compatible clients can access the same commerce tools through the remote MCP endpoint.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python, Starlette |
+| AI | Google Gemini API |
+| Agent | Gemini Tool Calling |
+| MCP | FastMCP, Streamable HTTP |
+| Database | SQLite |
+| Frontend | HTML, CSS, JavaScript |
+| Authentication | Cookie sessions, bearer tokens |
+| Testing | Python test suite, MCP Inspector |
+| Deployment | Render |
+
+---
+
+## MCP Tools
+
+The MCP server exposes commerce operations including:
+
+- `search_restaurants`
+- `get_menu`
+- `add_to_cart`
+- `view_cart`
+- `preview_order`
+- `confirm_order`
+- `confirm_large_order`
+- `place_order`
+- `track_order`
+- `cancel_order`
+
+These tools allow external MCP-compatible assistants to interact with the same commerce backend used by Twiggy Genie.
+
+---
+
+## Local Setup
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/raeesa2627/twiggy-genie.git
+cd twiggy-genie
+```
+
+### 2. Install dependencies
+
 ```bash
 cd twiggy
 pip install -r requirements.txt
-echo "GEMINI_API_KEY=your_key" > .env   # see .env.example
-python genie.py                          # http://localhost:8000
 ```
 
-### Production Environment Variables
-- `GEMINI_API_KEY`: Required for `/chat` and `eval.py`.
-- `COOKIE_SECURE=1`: Enforce `Secure` flag on `twiggy_session` and `twiggy_csrf` cookies in HTTPS deployments.
-- `TRUST_PROXY_HEADERS=1`: Enable **only** when deployed behind a trusted reverse proxy (e.g. Render) that strips/overwrites client-supplied `X-Forwarded-Proto` headers.
+### 3. Configure environment variables
 
-## Logins and Test Tokens
-Demo login: `demo@twiggy.test` / `demo-pass-123` (veg, peanut allergy)
+Create a `.env` file:
 
-External MCP / eval token:
+```env
+GEMINI_API_KEY=your_gemini_api_key
+```
+
+Refer to `.env.example` for additional configuration.
+
+### 4. Start the application
+
+```bash
+python genie.py
+```
+
+Open:
+
+```text
+http://localhost:8000
+```
+
+---
+
+## Production Environment Variables
+
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Required for Gemini-powered chat and evaluation |
+| `COOKIE_SECURE=1` | Enforces Secure cookies in HTTPS deployments |
+| `TRUST_PROXY_HEADERS=1` | Enables trusted reverse-proxy header handling; use only behind a trusted proxy |
+
+---
+
+## Authentication and MCP Access
+
+### Demo Login
+
+```text
+Email: demo@twiggy.test
+Password: demo-pass-123
+```
+
+This is a demo account and should not contain real personal information.
+
+### Generate an External MCP Test Token
+
 ```bash
 curl -X POST https://twiggy-genie-bgf5.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
-Send it as `Authorization: Bearer <token>` to `/mcp`.
 
-## Feature Status
-- **Done**: Cookie-only browser auth (`/api/session/login`, `/api/session/signup`, `/api/me`, `/api/logout`) with `HttpOnly`, `SameSite=Lax`, `X-CSRF-Token`, and `Origin` checks; bearer-token MCP tools (`/mcp`); server-side diet, allergen, closed-restaurant, budget, and 2-step `> ₹2,000` order confirmation guardrails; dark-themed modular frontend (`static/css/`, `static/js/`, `static/assets/images/`) with restaurant discovery, restaurant profile modal, Genie AI NDJSON chat with visible tool trace, cart/checkout, and live order tracking/cancellation; 43 automated tests.
-- **Partial**: Replies arrive per-turn rather than token-by-token; 6 bespoke dark food images are included locally and shared across cuisines.
-- **Not done**: Postgres migration (SQLite is used locally).
+Use the returned token in MCP Inspector or another MCP-compatible client:
 
-## Tests & Evaluations
+```text
+Authorization: Bearer YOUR_TOKEN
+```
+
+MCP endpoint:
+
+```text
+https://twiggy-genie-bgf5.onrender.com/mcp
+```
+
+---
+
+## Testing
+
+Run the regression suite from the `twiggy` directory:
+
 ```bash
-cd twiggy
 python test_core.py
 python test_genie_session.py
 python test_mcp_auth.py
 python test_mcp_contract.py
 python test_api_phase1.py
-python eval.py 26    # stop genie.py first
 ```
 
-### Regression Suite (45/45 passing)
-- `test_core.py`: 16/16 OK
-- `test_genie_session.py`: 2/2 OK
-- `test_mcp_auth.py`: 4/4 OK
-- `test_mcp_contract.py`: 8/8 OK
-- `test_api_phase1.py`: 15/15 OK
+### Automated Regression Results
 
-### Eval Results (`python eval.py 26`, `gemini-3.5-flash-lite`)
-- **Baseline**: `20/26` (76.9%), `0` violations, `0` errors, avg tool calls `2.9`, avg latency `9.7s`, tokens `110,284` in / `1,817` out
-- **Final**: `22/26` (84.6%), `0` violations, `0` errors, avg tool calls `2.8`, avg latency `7.9s`, tokens `115,231` in / `1,773` out, cost unavailable (`PRICE_IN`/`PRICE_OUT` not configured). The remaining 4/26 intents (`5, 6, 15, 20`) are genuine catalog unavailability in the dataset (0 violations, 0 invented dishes).
+| Test Suite | Result |
+|---|---:|
+| Core | 16/16 |
+| Genie Session | 2/2 |
+| MCP Authentication | 4/4 |
+| MCP Contract | 8/8 |
+| API Phase 1 | 15/15 |
+| **Total** | **45/45** |
+
+### Agent Evaluation
+
+Run the evaluation after stopping the running Genie server:
+
+```bash
+python eval.py 26
+```
+
+| Metric | Baseline | Final |
+|---|---:|---:|
+| Successful intents | 20/26 | 22/26 |
+| Success rate | 76.9% | 84.6% |
+| Constraint violations | 0 | 0 |
+| Errors | 0 | 0 |
+| Average tool calls | 2.9 | 2.8 |
+| Average latency | 9.7s | 7.9s |
+
+Final evaluation token usage:
+
+- Input tokens: 115,231
+- Output tokens: 1,773
+- Cost: Unavailable because `PRICE_IN` and `PRICE_OUT` were not configured.
+
+Four evaluation intents remained unsuccessful because the requested dishes were unavailable in the supplied catalog.
+
+---
+
+## Manual MCP Security Verification
+
+The following scenarios were manually tested using MCP Inspector:
+
+| Scenario | Outcome |
+|---|---|
+| Peanut-allergic user attempts to add a peanut-containing dish | Rejected |
+| Vegetarian user attempts to add a non-vegetarian dish | Rejected |
+| Order exceeding ₹2,000 | Large-order threshold detected |
+| Initial confirmation | Second confirmation required |
+| Second confirmation | Accepted |
+| Large-order placement | Successfully placed in simulator |
+
+### Large-Order Test Evidence
+
+```json
+{
+  "order_id": "13a25e8bb08a",
+  "status": "PLACED",
+  "total": 2448
+}
+```
+
+The test used nine portions of Schezwan Fried Rice (Regular), totalling ₹2,448.
+
+---
+
+## Security and Guardrails
+
+- Server-side dietary and allergen validation.
+- User-bound cart and order ownership.
+- Secure browser sessions with CSRF and Origin validation.
+- Bearer-token authentication for external MCP clients.
+- Single-use confirmation IDs with expiration.
+- Additional confirmation for orders exceeding ₹2,000.
+- Restaurant description isolation to reduce prompt-injection risk.
+- SQLite transaction handling for critical commerce operations.
+
+---
+
+## Known Limitations
+
+- Restaurant ordering and delivery status are simulated; there is no live POS or delivery-provider integration.
+- The database currently uses SQLite; PostgreSQL migration is not implemented.
+- ETA is estimated using a city-center baseline of 20 km/h plus dish preparation time.
+- Allergen validation depends on catalog metadata. An empty allergen list does not guarantee that a dish is medically verified as allergen-free.
+- Four evaluation intents failed due to catalog unavailability.
+- Evaluation API cost was not calculated.
+
+---
 
 ## AI Usage Log
-Initial prototype (`core.py`, `server.py`, `genie.py`, `eval.py`, initial tests/docs) was generated with Claude and iterated/hardened with Antigravity (cookie+CSRF browser auth, search ranking & agent prompt fixes, MCP contract tests, and modular dark UI).
+
+The initial prototype, including `core.py`, `server.py`, `genie.py`, `eval.py`, tests and documentation, was generated with Claude and iteratively improved using Antigravity. Iterations included authentication hardening, MCP contract testing, agent prompt improvements, evaluation improvements and modular frontend development.
+
+---
+
+## Project Repository
+
+GitHub: https://github.com/raeesa2627/twiggy-genie
+
+**Twiggy Genie — Making food ordering accessible to AI assistants through MCP.**
